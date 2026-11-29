@@ -423,6 +423,7 @@ function botRoleBrief(team, member, localHostId, addresses, includeChildRoles = 
   return [
     "Team Orchestrator role for @" + team.name + ". Team purpose: " + team.purpose,
     "Your seat: " + member.id + " (" + member.name + ", " + member.role + ", role version " + member.roleVersion + "). " + member.brief,
+    member.bot ? "Your enrolled Orca identity: " + JSON.stringify(member.bot) + ". Verify your own bot and current chat using bot chats before taking an assignment. If a pinned chat differs, report the mismatch on the original question and stop. For a client-chosen conversation, return its actual address to the direct manager and wait for confirmation before work." : "Your enrolled agent address: " + (addresses[member.id] ?? "verify your own native session after startup") + ".",
     "Scope this seat to team " + team.id + " and configuration " + team.configVersion + ". A bot can belong to several teams. Match team and seat on assignments, and ask the owner to identify the team for ambiguous goals.",
     "Your manager: " + (parent ? parent.name + " (" + parent.id + "). Saved native identity: " + JSON.stringify(parent.bot ?? { address: addresses[parent.id] ?? null }) : "the owner in this chat") + ".",
     "Work habits: " + (member.habits || "none specified") + ". Collaboration: " + (member.collaboration || "none specified") + ".",
