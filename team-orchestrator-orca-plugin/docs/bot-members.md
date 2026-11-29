@@ -10,7 +10,7 @@ The button only opens the Settings page. Settings changes are made in Orca. Navi
 
 The button is disabled on Orca 1.4.280 and 1.4.282. A compatible desktop must advertise `bots.openSettings` through `orca.host.has`. The proposed panel-only method takes `{ workspaceId, botId, installationId }` for a local bot and additionally `{ environmentId, pairingRevision }` for a paired bot. It uses the existing `workspace:read` grant and Orca’s trusted panel gesture guard. A successful call returns `{ opened: true }`. It requires a live paired host with native bot catalog support. The current published Orca API does not expose this method. [Wayfinder research resolution](https://github.com/herman925/925-cc-plugins/issues/212#issuecomment-7261045571) · [Orca 1.4.282 Host API](https://github.com/stablyai/orca/blob/v1.4.282/docs/reference/plugin-host-api.md)
 
-The roster browser fixture covers the old-desktop state and the exact host contract for same-name bots, renamed bots, stale pairing and disconnection. Its navigation endpoint is simulated. A native desktop click with real local and paired disposable bots remains to be verified on a build that implements the method.
+A hidden Windows desktop built from the local Orca patch enrolled a real disposable local bot through the normal roster. A click on that seat opened the native Settings section for its saved bot ID and rendered the Soul and Memory controls. The roster browser fixture covers the older desktop state, same-name local and paired bots, rename, stale pairing and disconnection. The disposable Windows server exited before pairing, so the paired click still needs live verification.
 
 ## Starting work
 
