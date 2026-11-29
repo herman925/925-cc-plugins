@@ -100,6 +100,14 @@ export function stockBotPanel({host, cli, profile, openStore = openTeamStore}) {
     const team=store.readSnapshot().teams.find(row=>row.id===params.teamId && row.scope.workspaceKey===scope.workspaceKey);
     const member=team?.members.find(row=>row.id===params.memberId);
     if(!member?.bot || team.configVersion!==params.configVersion) throw Error('This operation needs a current bot seat. Managed sessions use the native adapter.');
+    if(op==='botSettingsTarget') {
+      if(params.workspaceKey!==scope.workspaceKey) throw Error('The active workspace changed. Reopen the roster.');
+      const {route,botId,hostId,environmentId,pairingRevision}=member.bot;
+      if(route==='client') throw Error('Open Settings on the bot’s computer. A listening client cannot be opened from this Orca desktop.');
+      await authority();
+      if(!store.readSnapshot().teams.some(row=>row.id===team.id && row.configVersion===team.configVersion)) throw Error('The roster changed. Select the bot again.');
+      return {workspaceId:focus,botId,installationId:hostId,...(route==='server'?{environmentId,pairingRevision}:{})};
+    }
     if(!['prepareBot','openBot','botActivity'].includes(op)) throw Error('This operation requires the compatible native adapter.');
     const current=await adapter.discover();
     const binding=current.bots.find(row=>botKey(row.bot)===botKey(member.bot) && !row.paused && row.bot.home===member.bot.home);

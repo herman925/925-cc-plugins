@@ -11,6 +11,8 @@ const publicPanel = typeof window.orca?.plugin?.request==='function';
 const preferNative = /Mac/.test(navigator.platform);
 let stock = publicPanel && !preferNative;
 const stockCall = (op,params) => window.orca.plugin.request('botRoster',params===undefined?{op}:{op,params},{timeoutMs:60000});
+const botSettingsSupported = () => publicPanel && window.orca.host?.has?.('bots.openSettings')===true;
+const botSettingsUnavailable = 'This Orca desktop does not support opening bot settings from the roster.';
 const legacy = createWorkerBridge((action,params,options)=>rawCall(action,params,
   publicPanel && params?.teamWorker?.args?.op==='ping' ? {...options,timeoutMs:4000} : options));
 const worker = {
@@ -167,12 +169,15 @@ function botStatus(team,member) {
   const role=team.botRoles?.[member.id], current=role?.configVersion===team.configVersion;
   const state=stock?'Readiness unknown':member.bot.route==='client'?'Client admission required':!current?'Role awaiting preparation':role.state==='submitted'?'Role delivery unknown':role.state==='rejected'?'Role delivery rejected':'Role message recorded';
   const details=activity?.memberId===member.id ? `<p>${escape(activity.detail??'')}${activity.rows.map(row=>`<br>${escape(row.state)} · Assignment ${escape(row.id)}${row.resultId?' · Reply '+escape(row.resultId):''}${row.reviewId?' · Review '+escape(row.reviewId):''}${row.observedAt?' · '+escape(new Date(row.observedAt).toLocaleString()):''}`).join('')}</p>` : '';
-  return escape(state)+' '+button('Check mail','bot-activity',`data-team="${team.id}" data-member="${member.id}"`,'small')+details;
+  const seat=`data-team="${escape(team.id)}" data-member="${escape(member.id)}"`;
+  const settingsIssue=member.bot.route==='client'?'Open Settings on the bot’s computer.':!botSettingsSupported()?botSettingsUnavailable:'';
+  return escape(state)+' '+button('Check mail','bot-activity',seat,'small')+' '+button('Open bot settings','open-bot-settings',`${seat} ${settingsIssue?'disabled title="'+escape(settingsIssue)+'"':''}`,'small')+details;
 }
 function roster() {
  const teams=workspace?state.teams.filter(t=>(t.launch||hasBots(t))&&t.scope.workspaceKey===workspace.workspaceKey):[];
  if(!teams.length)return empty();
- return `<div class="section-heading"><h1>Team roster</h1><div class="team-heading-actions"><small>Updates every 5s</small>${button('Add team','new','','small')}</div></div>${state.settings.chart?`<section class="organisation">${teams.map(team=>`<div class="chart-heading">@${escape(team.name)}</div><div class="tree-scroll">${tree(team.members,null,true,team)}</div>`).join('')}</section>`:''}<div class="team-cards ${state.settings.layout==='columns'?'columns':''}">${teams.map(team=>`<section class="team-card"><header><h2>@${escape(team.name)}</h2><div class="team-heading-actions"><small>${team.members.length} members</small>${button('Edit roster','edit-bots',`data-team="${team.id}"`,'small')}${hasBots(team)?button('Prepare roster','prepare-bots',`data-team="${team.id}"`,'small'):''}</div></header><div class="table-scroll"><table class="roster"><thead><tr><th>Name</th><th>Role</th><th>CLI</th><th>Status</th><th>Context</th><th>Model</th><th>Effort</th></tr></thead><tbody>${team.members.map(member=>`<tr data-member-row="${member.id}"><td>${memberSessionButton(team,member,`<span aria-hidden="true">${GLYPHS[member.role]}</span> ${escape(member.name)}`,'member-name')}</td><td>${label(member.role)}</td><td>${member.bot?escape(member.bot.name)+' · '+escape(member.bot.hostName):memberObservation(member).agent==='claude'?'Claude':'Codex'}</td><td data-live-status="${member.id}">${member.bot?botStatus(team,member):statusCell(member)}</td><td data-live-context="${member.id}">${contextCell(member)}</td><td data-live-model="${member.id}">${preferenceCell(member,'model')}</td><td data-live-effort="${member.id}">${preferenceCell(member,'effort')}</td></tr>`).join('')}</tbody></table></div></section>`).join('')}</div>`;
+ const settingsNotice=teams.some(hasBots)&&!botSettingsSupported()?`<p class="subtle">${botSettingsUnavailable}</p>`:'';
+ return `<div class="section-heading"><h1>Team roster</h1><div class="team-heading-actions"><small>Updates every 5s</small>${button('Add team','new','','small')}</div></div>${settingsNotice}${state.settings.chart?`<section class="organisation">${teams.map(team=>`<div class="chart-heading">@${escape(team.name)}</div><div class="tree-scroll">${tree(team.members,null,true,team)}</div>`).join('')}</section>`:''}<div class="team-cards ${state.settings.layout==='columns'?'columns':''}">${teams.map(team=>`<section class="team-card"><header><h2>@${escape(team.name)}</h2><div class="team-heading-actions"><small>${team.members.length} members</small>${button('Edit roster','edit-bots',`data-team="${team.id}"`,'small')}${hasBots(team)?button('Prepare roster','prepare-bots',`data-team="${team.id}"`,'small'):''}</div></header><div class="table-scroll"><table class="roster"><thead><tr><th>Name</th><th>Role</th><th>CLI</th><th>Status</th><th>Context</th><th>Model</th><th>Effort</th></tr></thead><tbody>${team.members.map(member=>`<tr data-member-row="${member.id}"><td>${memberSessionButton(team,member,`<span aria-hidden="true">${GLYPHS[member.role]}</span> ${escape(member.name)}`,'member-name')}</td><td>${label(member.role)}</td><td>${member.bot?escape(member.bot.name)+' · '+escape(member.bot.hostName):memberObservation(member).agent==='claude'?'Claude':'Codex'}</td><td data-live-status="${member.id}">${member.bot?botStatus(team,member):statusCell(member)}</td><td data-live-context="${member.id}">${contextCell(member)}</td><td data-live-model="${member.id}">${preferenceCell(member,'model')}</td><td data-live-effort="${member.id}">${preferenceCell(member,'effort')}</td></tr>`).join('')}</tbody></table></div></section>`).join('')}</div>`;
 }
 function storageRecoveryView(){
  return `<section aria-label="Storage recovery"><h1>Saved storage is unavailable</h1><p>Your saved teams could not be read. Existing data has not been reset.</p><p>Preserve the database together with its WAL, SHM and journal sidecars. Stop the plugin before copying recovery evidence. Use a compatible plugin for a newer schema. Restoring an older backup requires manual reconciliation of later native effects before starting work.</p>${button('Inspect recovery details','storage-recovery','','small')}${storageRecovery?`<dl><dt>Storage status</dt><dd>${escape(storageRecovery.status)}</dd><dt>Found / supported schema</dt><dd>${escape(storageRecovery.foundSchema??'Unreadable')} / ${escape(storageRecovery.supportedSchema)}</dd>${storageRecovery.location?`<dt>Verified local recovery directory</dt><dd>${escape(storageRecovery.location)}</dd>`:''}</dl><p>${escape(storageRecovery.guidance)}</p><h2>Migration backups</h2>${storageRecovery.backups.length?storageRecovery.backups.map(b=>`<p>${escape(b.id)} · ${escape(b.status)} · ${escape(b.createdAt||'Incomplete')}</p>`).join(''):'<p>No verified migration backup is available.</p>'}`:''}</section>`;
@@ -366,6 +371,17 @@ app.addEventListener('click', async event => {
     return;
   }
   if(action==='close-role'){roleHandoff=null;render();return;}
+  if(action==='open-bot-settings' && botSettingsSupported()) {
+    const team=state.teams.find(row=>row.id===target.dataset.team);
+    busy=true;problem='';message='';render();
+    try {
+      const destination=await stockCall('botSettingsTarget',{teamId:team.id,memberId:target.dataset.member,configVersion:team.configVersion,workspaceKey:workspace?.workspaceKey});
+      const result=await window.orca.host.call('bots.openSettings',destination);
+      if(result?.opened!==true) throw Error('Orca could not open the selected bot’s Settings.');
+    } catch(error) {problem=error.message;}
+    finally {busy=false;render();}
+    return;
+  }
   if(['open-bot','prepare-bots','bot-activity'].includes(action)) {
     const team=state.teams.find(row=>row.id===target.dataset.team);
     if(action==='prepare-bots'){await launchTeam(state.teams.indexOf(team));return;}

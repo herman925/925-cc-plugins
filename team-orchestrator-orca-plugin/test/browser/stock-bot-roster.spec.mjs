@@ -6,13 +6,25 @@ test('public plugin panel creates, starts and reopens a pinned bot roster throug
   try {
     const handler=fixture.panel();
     const observed=[];
+    const navigations=[];
+    let pairingRevision=4,connected=true;
     await page.exposeFunction('fixturePanelRequest',(name,input)=>{
       expect(name).toBe('botRoster');
       return handler(input).then(value=>{observed.push(input.op);return value;});
     });
+    await page.exposeFunction('fixtureOpenSettings',async (name,target)=>{
+      expect(name).toBe('bots.openSettings');
+      if(target.environmentId && target.pairingRevision!==pairingRevision) throw Error('The saved Orca pairing changed.');
+      if(target.environmentId && !connected) throw Error('The bot’s host is disconnected.');
+      navigations.push(target);
+      return {opened:true};
+    });
     await page.addInitScript(()=>{
       Object.defineProperty(navigator,'platform',{get:()=> 'Win32'});
-      window.orca={plugin:{request:(name,input)=>window.fixturePanelRequest(name,input)}};
+      window.orca={plugin:{request:(name,input)=>window.fixturePanelRequest(name,input)},host:{
+        has:method=>method==='bots.openSettings' && sessionStorage.getItem('settings-supported')==='yes',
+        call:(name,target)=>window.fixtureOpenSettings(name,target)
+      }};
     });
     await page.goto('/panel.html');
     await page.getByRole('button',{name:'New team',exact:true}).click();
@@ -28,6 +40,9 @@ test('public plugin panel creates, starts and reopens a pinned bot roster throug
     await expect(page.getByRole('heading',{name:'Apply this role in Orca'})).toBeVisible();
     await expect(page.locator('textarea[readonly]')).toHaveValue(/assignmentRole/);
     await expect(page.locator('.roster')).toContainText('Readiness unknown');
+    const settings=page.getByRole('button',{name:'Open bot settings',exact:true});
+    await expect(settings.first()).toBeDisabled();
+    await expect(page.getByText('This Orca desktop does not support opening bot settings from the roster.',{exact:true})).toBeVisible();
     await page.reload();
     await page.getByRole('button',{name:'View Worker-1’s role instructions'}).last().click();
     const instructions=page.locator('textarea[readonly]');
@@ -39,5 +54,25 @@ test('public plugin panel creates, starts and reopens a pinned bot roster throug
     await expect(instructions).toBeFocused();
     await page.getByRole('button',{name:'Edit roster'}).click();
     await expect(page.locator('[data-bot-seat]').nth(1).locator('option:checked')).toContainText('Raven · Remote');
+
+    fixture.rename('Nightjar');
+    await page.evaluate(()=>sessionStorage.setItem('settings-supported','yes'));
+    await page.reload();
+    await settings.first().click();
+    await expect(settings.first()).toBeEnabled();
+    await settings.last().click();
+    await expect(settings.last()).toBeEnabled();
+    expect(navigations).toEqual([
+      {botId:'bot',installationId:fixture.local,workspaceId:'identity:current'},
+      {botId:'bot',installationId:fixture.remote,workspaceId:'identity:current',environmentId:'pair',pairingRevision:4}
+    ]);
+    connected=false;
+    await settings.last().click();
+    await expect(page.getByRole('alert')).toContainText('host is disconnected');
+    connected=true;
+    pairingRevision++;
+    await settings.last().click();
+    await expect(page.getByRole('alert')).toContainText('pairing changed');
+    expect(navigations).toHaveLength(2);
   } finally {await fixture.close();}
 });

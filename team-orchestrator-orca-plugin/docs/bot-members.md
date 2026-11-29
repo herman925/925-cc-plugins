@@ -2,6 +2,16 @@
 
 In **New team**, expand **Orca bot seats**, select **Find Orca bots** and choose a host, bot and conversation for each seat. **Roster → Edit roster** changes an existing seat. Refresh discovery after a rename or re-pair. The member keeps its seat ID when you change its binding. Each team's role revision and saved conversation belong to that team. A bot may participate in several teams. Bot settings, Soul, memory, schedules, connectors and skills stay under Orca's control.
 
+## Open bot settings
+
+In **Roster**, select **Open bot settings** on a bot's row to open that bot's page under **Orca Settings → Bots**. Navigation uses the saved bot ID, the host's installation ID, and the exact saved pairing for a remote bot. A renamed bot keeps its ID. A changed pairing, disconnected host, or changed workspace blocks navigation. A listening client opens its own bot settings on its computer.
+
+The button only opens the Settings page. Settings changes are made in Orca. Navigation works independently of the selected conversation, including when the roster's saved chat has since closed.
+
+The button is disabled on Orca 1.4.280 and 1.4.282. A compatible desktop must advertise `bots.openSettings` through `orca.host.has`. The proposed panel-only method takes `{ workspaceId, botId, installationId }` for a local bot and additionally `{ environmentId, pairingRevision }` for a paired bot. It uses the existing `workspace:read` grant and Orca’s trusted panel gesture guard. A successful call returns `{ opened: true }`. It requires a live paired host with native bot catalog support. The current published Orca API does not expose this method. [Wayfinder research resolution](https://github.com/herman925/925-cc-plugins/issues/212#issuecomment-7261045571) · [Orca 1.4.282 Host API](https://github.com/stablyai/orca/blob/v1.4.282/docs/reference/plugin-host-api.md)
+
+The roster browser fixture covers the old-desktop state and the exact host contract for same-name bots, renamed bots, stale pairing and disconnection. Its navigation endpoint is simulated. A native desktop click with real local and paired disposable bots remains to be verified on a build that implements the method.
+
 ## Starting work
 
 On the public plugin host, save a roster with one or more bot seats. A bot Head opens its instructions after saving. An unprepared managed seat remains reserved for the native adapter, and a delegation to it shows a missing address. Place that brief and the team goal into the exact Head conversation named on screen. Its delegations carry the enrolled Lead and Worker instructions. You may also open an individual seat’s instructions. These are owner handoffs. The software cannot confirm that the owner pasted the brief. Readiness remains unknown. The manifest requires Orca 1.4.160 for the baseline workspace and storage calls. Stock bot enrollment additionally requires the public panel bridge, a focused workspace ID and the bot CLI. The stock plugin interface in Orca 1.4.280 exposes same-plugin worker calls, workspace identity and the CLI. It provides no operation to send owner input into or reveal an exact bot chat. Managed agent launches still require the existing native adapter. On macOS the panel tries the native adapter first, then falls back to the public host if available.
