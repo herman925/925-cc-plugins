@@ -85,6 +85,8 @@ test('a reverse route cannot pin a non-Home chat or send new mail to a managed a
   const server={bot:{...bot('server'),route:'server',hostId:'peer',environmentId:'env',pairingRevision:9}};
   assert.ok(mailRoute(server,{bot:{...bot('local'),home:false}},'desk',{}).blocked);
   assert.ok(mailRoute(server,{id:'agent'},'desk',{agent:'term_bound'}).blocked);
+  const listening={bot:{...bot('client-bot'),route:'client',hostId:'client-id',chatId:null}};
+  assert.deepEqual(mailRoute(listening,manager,'desk',{}),{resolveEnvironmentFor:'desk',botId:'head',chatId:'head',afterResolutionArgs:['--to','bot:head','--chat','head']});
   assert.deepEqual(mailRoute(server,child,'desk',{}).args,['--on-client','desk','--to','bot:worker']);
 });
 
