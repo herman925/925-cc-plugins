@@ -7,6 +7,7 @@ import { withNativeRuntime } from './native-runtime.mjs';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {publicWork} from '../work.mjs';
 import {readNativeRunEvidence} from './native-run.mjs';
+import {taskSnapshotRows} from '../work-activity.mjs';
 const canonical=value=>value===null||typeof value!=='object'?JSON.stringify(value??null):Array.isArray(value)?`[${value.map(canonical).join(',')}]`:`{${Object.entries(value).filter(([,v])=>v!==undefined).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>`${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
 export const sendFingerprint=(sessionId,body,delivery)=>createHash('sha256').update(canonical({method:'agentSession.send',sessionId,fields:{body,...(delivery?{delivery}:{})}})).digest('hex');
 export function objectiveInstructions(work,team){
@@ -101,7 +102,7 @@ export function createWorkService({store,rpc,userData,consent}){
    if(!Array.isArray(result?.tasks)||result.tasks.some(task=>task.run_id!==run.id))throw Error('Native Task snapshot does not match the confirmed Run.');
    const finalOwner = await readNativeRunEvidence(userData,{objective:work.nativeObjective,owner:verified.instance,runId:run.id});
    if(finalOwner.state!=='verified'||finalOwner.consumerGeneration!==run.consumerGeneration)throw Error('Native Run ownership changed during snapshot read; prior generation remains fenced.');
-   snapshot={stale:false,observedAt:new Date().toISOString(),tasks:result.tasks.map(task=>({id:task.id,status:task.status,title:task.task_title??task.display_name??'Task',...(task.dispatch_id?{dispatchId:task.dispatch_id}:{})}))};
+   snapshot={stale:false,observedAt:new Date().toISOString(),runId:run.id,consumerGeneration:run.consumerGeneration,tasks:taskSnapshotRows(result.tasks,run.id)};
   }
   await verifyHost(work,verified.hostGeneration);
   return save(work,{input,processing,run,...(snapshot?{snapshot}:{}),instance:verified.instance,status:work.status==='awaiting_acceptance'?'awaiting_acceptance':run.state==='verified'?'active':input.state==='not_sent'||input.state==='rejected'?'needs_attention':'awaiting_run',error:undefined});

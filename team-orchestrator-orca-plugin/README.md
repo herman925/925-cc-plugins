@@ -66,7 +66,7 @@ Terminal members receive a `team/member` title, for example `proposal/Worker-1`,
 
 1. Use this folder on the **PC running Orca**, as your existing development plugin path. A checkout on the server alone is not automatically a local PC path.
 2. Refresh **Settings → Plugins** and review/enable Team Orchestrator. Adding `main.mjs` changes Orca's consent to include **trusted Node worker code**. This worker has native process access, beyond the panel's declared host API capabilities.
-3. Open the Team Orchestrator panel and check **v0.1.25**.
+3. Open the Team Orchestrator panel and check **v0.1.26**.
 4. Orca starts workers lazily. An agent-status change or workspace-created event starts this worker and automatically injects the adapter. If the panel is opened on an idle desktop before either event, run the contributed Orca command **Team Orchestrator: Initialise local adapter** once. No external installer is involved. Bootstrap logs appear in this plugin's Orca logs.
 5. The panel opens the roster only after the worker connection and saved team data are verified. If either fails, it shows one **Plugin unavailable** warning with **Retry** and optional **Details**, hiding navigation, cached teams and the empty-team screen. Normal connection diagnostics and **Test connection** live under **Settings → Connection**; OS, Orca version and worker PID are collapsed under **Technical details**.
 6. In **New team**, choose Leads, optionally enter matching comma-separated Lead names, choose Workers per lead and model preferences, then click **Launch team**. Orca supplies the current project and execution host automatically. The roster appears after startup. Open the highest supervisor's session to give it work. Click the supervisor’s name in the roster or organisation chart to return to that conversation. Every member name opens its own saved session; there is no member detail form.
@@ -90,6 +90,14 @@ If you see “plugin is not enabled with current consent”, first let any refre
 The internal `recoverLaunch` operation (formerly **Check saved launch** in the panel) is an observation, not a second native launch. It reads only the pinned original `agent-session-journal.db` schema-4 operation row from the verified profile, under the desktop caller namespace, and validates operation ID, native fingerprint and expiry. A genuine succeeded launch receipt can repair missing plugin settlement. Missing, pending, unknown, expired, mismatched or unavailable rows remain unknown/reserved; no call to effectful `agent.launchReplay` is used as a query. Existing success is returned independently of current preferences. A native failure remains reserved for explicit later recovery; this ticket does not create a new session automatically.
 
 ## Roster and supervisor conversation
+
+### Work activity (0.1.26)
+
+Each launched team's roster card now has a **Work activity** section. Its summary shows recently observed blocked tasks; expand it for native task counts, task titles/IDs, declared dependencies when the host reports them, and the last observation time. Supervisor input acceptance and observed processing remain separate. **Execution complete** is the native task state, not supervisor acceptance.
+
+This is a read-only view of the existing pinned Run/Task observations, including subordinate manager Runs. It does not consume an inbox, acknowledge messages, answer gates, resend input or start workers. Continue questions and decisions in the supervisor's existing conversation. Missing blocker details are reported as unknown rather than inferred from task text.
+
+Observations older than 30 seconds, missing their Run/generation provenance, or attached to an unverified/fenced Run are labeled stale or unverified. Historical task rows remain visible with **Last observed** labels; they never contribute a current blocked badge. Long lists show up to 50 tasks per Run, prioritizing blocked/failed work, and up to 20 dependencies per task with an explicit remaining count. The existing native host/schema checks still apply. This increment does not integrate the plugin with the shared Mod/Codex store and does not add the native inbox/delivery-batch or gate-control surfaces tracked in [#153](https://github.com/herman925/925-cc-plugins/issues/153).
 
 Like the original Claude Code mod, Roster shows every registered member of launched teams in the selected project, including not-started, idle and unavailable members. It is not restricted to currently executing agents. Creation is in New team, also reached through **Add team** on Roster. Saved but unlaunched definitions are available there for recovery after an interrupted start.
 

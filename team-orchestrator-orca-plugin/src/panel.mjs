@@ -3,6 +3,7 @@ import { DEFAULT_FORM, GLYPHS, planTeam, leadNameIssue, emptyTeamState, validate
 import { createBridge } from './bridge.mjs';
 import { createWorkerBridge } from './worker-bridge.mjs';
 import { initialMembers } from './launch.mjs';
+import { workActivityView } from './work-activity-view.mjs';
 
 const app = document.getElementById('app');
 const rawCall = createBridge(window.parent);
@@ -129,7 +130,7 @@ function launchControls() {
 function roster() {
  const teams=workspace?state.teams.filter(t=>t.launch&&t.scope.workspaceKey===workspace.workspaceKey):[];
  if(!teams.length)return empty();
- return `<div class="section-heading"><h1>Team roster</h1><div class="team-heading-actions"><small>Updates every 5s</small>${button('Add team','new','','small')}</div></div>${state.settings.chart?`<section class="organisation">${teams.map(team=>`<div class="chart-heading">@${escape(team.name)}</div><div class="tree-scroll">${tree(team.members,null,true,team)}</div>`).join('')}</section>`:''}<div class="team-cards ${state.settings.layout==='columns'?'columns':''}">${teams.map(team=>`<section class="team-card"><header><h2>@${escape(team.name)}</h2><div class="team-heading-actions"><small>${team.members.length} members</small></div></header><div class="table-scroll"><table class="roster"><thead><tr><th>Name</th><th>Role</th><th>CLI</th><th>Status</th><th>Context</th><th>Model</th><th>Effort</th></tr></thead><tbody>${team.members.map(member=>`<tr data-member-row="${member.id}"><td>${memberSessionButton(team,member,`<span aria-hidden="true">${GLYPHS[member.role]}</span> ${escape(member.name)}`,'member-name')}</td><td>${label(member.role)}</td><td>${memberObservation(member).agent==='claude'?'Claude':'Codex'}</td><td data-live-status="${member.id}">${statusCell(member)}</td><td data-live-context="${member.id}">${contextCell(member)}</td><td data-live-model="${member.id}">${preferenceCell(member,'model')}</td><td data-live-effort="${member.id}">${preferenceCell(member,'effort')}</td></tr>`).join('')}</tbody></table></div></section>`).join('')}</div>`;
+ return `<div class="section-heading"><h1>Team roster</h1><div class="team-heading-actions"><small>Updates every 5s</small>${button('Add team','new','','small')}</div></div>${state.settings.chart?`<section class="organisation">${teams.map(team=>`<div class="chart-heading">@${escape(team.name)}</div><div class="tree-scroll">${tree(team.members,null,true,team)}</div>`).join('')}</section>`:''}<div class="team-cards ${state.settings.layout==='columns'?'columns':''}">${teams.map(team=>`<section class="team-card"><header><h2>@${escape(team.name)}</h2><div class="team-heading-actions"><small>${team.members.length} members</small></div></header><div class="table-scroll"><table class="roster"><thead><tr><th>Name</th><th>Role</th><th>CLI</th><th>Status</th><th>Context</th><th>Model</th><th>Effort</th></tr></thead><tbody>${team.members.map(member=>`<tr data-member-row="${member.id}"><td>${memberSessionButton(team,member,`<span aria-hidden="true">${GLYPHS[member.role]}</span> ${escape(member.name)}`,'member-name')}</td><td>${label(member.role)}</td><td>${memberObservation(member).agent==='claude'?'Claude':'Codex'}</td><td data-live-status="${member.id}">${statusCell(member)}</td><td data-live-context="${member.id}">${contextCell(member)}</td><td data-live-model="${member.id}">${preferenceCell(member,'model')}</td><td data-live-effort="${member.id}">${preferenceCell(member,'effort')}</td></tr>`).join('')}</tbody></table></div>${workActivityView(team,state.works)}</section>`).join('')}</div>`;
 }
 function storageRecoveryView(){
  return `<section aria-label="Storage recovery"><h1>Saved storage is unavailable</h1><p>Your saved teams could not be read. Existing data has not been reset.</p><p>Preserve the database together with its WAL, SHM and journal sidecars. Stop the plugin before copying recovery evidence. Use a compatible plugin for a newer schema. Restoring an older backup requires manual reconciliation of later native effects before starting work.</p>${button('Inspect recovery details','storage-recovery','','small')}${storageRecovery?`<dl><dt>Storage status</dt><dd>${escape(storageRecovery.status)}</dd><dt>Found / supported schema</dt><dd>${escape(storageRecovery.foundSchema??'Unreadable')} / ${escape(storageRecovery.supportedSchema)}</dd>${storageRecovery.location?`<dt>Verified local recovery directory</dt><dd>${escape(storageRecovery.location)}</dd>`:''}</dl><p>${escape(storageRecovery.guidance)}</p><h2>Migration backups</h2>${storageRecovery.backups.length?storageRecovery.backups.map(b=>`<p>${escape(b.id)} · ${escape(b.status)} · ${escape(b.createdAt||'Incomplete')}</p>`).join(''):'<p>No verified migration backup is available.</p>'}`:''}</section>`;
@@ -149,6 +150,8 @@ function unavailableView() {
   return `<section class="unavailable" aria-label="Plugin unavailable"><div role="alert"><h1>Plugin unavailable</h1><p>${connectionReady ? 'Your saved teams could not be loaded.' : 'Team Orchestrator could not connect to Orca.'}</p></div><div class="actions">${button('Retry', 'retry-plugin', '', 'primary small')}${button(showFailureDetails ? 'Hide details' : 'Details', 'failure-details', `aria-expanded="${showFailureDetails}" aria-controls="failure-details"`, 'secondary small')}</div>${showFailureDetails ? `<div id="failure-details" class="failure-details"><p>${escape(problem || connection)}</p>${connectionReady ? storageRecoveryView() : '<p>In Orca’s command menu, run <strong>Team Orchestrator: Initialise local adapter</strong>, then retry.</p>'}</div>` : ''}</section>`;
 }
 function render() {
+  const expandedActivity = new Set([...app.querySelectorAll('details[data-work-activity][open]')].map(node => node.dataset.workActivity));
+  const focusedActivity = document.activeElement?.matches('details[data-work-activity] > summary') ? document.activeElement.parentElement.dataset.workActivity : null;
   app.setAttribute('aria-busy', String(busy));
   const usable = connectionReady && loaded && storageAvailable;
   app.innerHTML = `<header class="app-header"><div class="brand"><span aria-hidden="true">◆</span> Team Orchestrator<small>v${escape(__PLUGIN_DISPLAY_VERSION__)}</small></div>${usable ? `<nav aria-label="Team Orchestrator">${[['roster', 'Roster'], ['new', 'New team'], ['settings', 'Settings']].map(([id, text]) => button(text, id, `aria-current="${view === id ? 'page' : 'false'}"`, view === id ? 'active' : '')).join('')}</nav>` : ''}</header><main>${!usable ? loading ? '<p class="loading" role="status">Connecting to Orca…</p>' : unavailableView() : `
@@ -157,6 +160,10 @@ function render() {
     ${view === 'new' ? formView() : view === 'settings' ? settingsView() : roster()}`}
     </main>${usable ? '<footer>Orca · Agent teams</footer>' : ''}`;
   if (busy) for (const control of app.querySelectorAll('button,input,select,textarea')) control.disabled = true;
+  for (const node of app.querySelectorAll('details[data-work-activity]')) {
+    node.open = expandedActivity.has(node.dataset.workActivity);
+    if(node.dataset.workActivity === focusedActivity)node.querySelector('summary').focus({preventScroll:true});
+  }
 }
 function updatePreview() {
   const node = document.getElementById('preview'); if (node) node.innerHTML = preview();
@@ -392,7 +399,12 @@ async function refreshRoster(){
  catch(error){connectionReady=false;storageAvailable=false;problem=error.message;render();}
  finally{rosterRefreshRunning=false;}
 }
-setInterval(()=>{void refreshRoster();void refreshNewTeamContext();},5000);
+setInterval(()=>{
+  // Age saved evidence even while a host request is slow. Refreshing never
+  // consumes mail, and an expanded activity section stays expanded.
+  if(!busy&&view==='roster'&&document.visibilityState!=='hidden')render();
+  void refreshRoster();void refreshNewTeamContext();
+},5000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){void refreshRoster();void refreshNewTeamContext();}});
 render();
 void load();

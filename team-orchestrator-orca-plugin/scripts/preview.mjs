@@ -203,7 +203,14 @@ async function fixture(id, mode) {
         return { send: { handle: params.terminal, accepted: true, prompt: { requestId: envelope.orchestrationRequestId, processIncarnation: instance.incarnationId, stages: ['input_accepted', 'turn_started'], observation: 'supported' } } };
       }
       if (method === 'orchestration.runShow') return { run: nativeDb.prepare('SELECT id,objective,consumer_generation FROM runs WHERE id=?').get(params.id) };
-      if (method === 'orchestration.taskList') return { tasks: nativeDb.prepare('SELECT id,run_id,status FROM tasks WHERE run_id=?').all(params.run) };
+      if (method === 'orchestration.taskList') {
+        if(mode==='roster-activity')return {tasks:[
+          {id:'task-blocked',run_id:params.run,status:'blocked',task_title:'Review sources <script>',deps:['task-evidence']},
+          {id:'task-evidence',run_id:params.run,status:'completed',task_title:'Collect evidence',deps:[]},
+          {id:'task-running',run_id:params.run,status:'dispatched',task_title:'Check references',deps:[]}
+        ]};
+        return { tasks: nativeDb.prepare('SELECT id,run_id,status FROM tasks WHERE run_id=?').all(params.run) };
+      }
       if (method === 'orchestration.workerRead') return { dispatchId: params.dispatch, source: 'terminal', sourceIdentity: 'fixture-output', sourceExact: true, contentComplete: false, warnings: ['SSH output clipped <img src=x onerror=alert(1)>'], archived: true };
       if (method === 'orchestration.workerShow') {
         const d = nativeDb.prepare('SELECT * FROM dispatch_contexts WHERE id=?').get(params.dispatch), w = nativeDb.prepare('SELECT * FROM worker_dispatches WHERE dispatch_id=?').get(params.dispatch);
