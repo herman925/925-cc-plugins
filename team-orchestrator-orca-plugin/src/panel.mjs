@@ -494,6 +494,15 @@ async function refreshRoster(){
  try {
    const result = await call('rosterStatus', {});
    if (busy || view !== 'roster') return;
+   if(stock) {
+     const previousKey=workspace?.workspaceKey,previousError=targetError;
+     await refreshTargets();
+     if(busy || view!=='roster')return;
+     if(result.workspaceKey!==workspace?.workspaceKey) { state=emptyTeamState(); roleHandoff=null; render(); return; }
+     // Keep keyboard focus, selection in the role brief and accessibility elements during unchanged polls.
+     if(previousKey===workspace.workspaceKey && previousError===targetError && state.revision===result.value.revision) return;
+     state=validatePersistentState(result.value);telemetry=result.telemetry;render();return;
+   }
    if (result.value.revision >= state.revision) state = validatePersistentState(result.value);
    telemetry = result.telemetry;
    await refreshTargets();

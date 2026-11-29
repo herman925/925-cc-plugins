@@ -74,12 +74,12 @@ export function stockBotPanel({host, cli, profile, openStore = openTeamStore}) {
       try {await lstat(join(root,'.orca','team-orchestrator','team.sqlite'));}
       catch(error) {
         if(error.code!=='ENOENT')throw error;
-        return {value:emptyTeamState(),telemetry:{members:{},observedAt:null}};
+        return {workspaceKey:scope.workspaceKey,value:emptyTeamState(),telemetry:{members:{},observedAt:null}};
       }
     }
     if (!stores.has(root)) stores.set(root,openStore({userData:profile,projectRoot:root}).catch(error=>{stores.delete(root);throw error;}));
     const store=await stores.get(root);
-    if (op==='load'||op==='rosterStatus') return {value:store.readSnapshot(),telemetry:{members:{},observedAt:null}};
+    if (op==='load'||op==='rosterStatus') return {workspaceKey:scope.workspaceKey,value:store.readSnapshot(),telemetry:{members:{},observedAt:null}};
     if (op==='updateSettings') {await authority();return {value:store.updateSettings(params)};}
     if (op==='createTeam'||op==='updateBotRoster') {
       if(op==='updateBotRoster' && !store.readSnapshot().teams.some(row=>row.id===params.teamId && row.scope.workspaceKey===scope.workspaceKey)) throw Error('Open the workspace that owns this roster.');

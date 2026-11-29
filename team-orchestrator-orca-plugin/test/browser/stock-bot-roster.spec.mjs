@@ -5,9 +5,10 @@ test('public plugin panel creates, starts and reopens a pinned bot roster throug
   const fixture=await stockFixture();
   try {
     const handler=fixture.panel();
+    const observed=[];
     await page.exposeFunction('fixturePanelRequest',(name,input)=>{
       expect(name).toBe('botRoster');
-      return handler(input);
+      return handler(input).then(value=>{observed.push(input.op);return value;});
     });
     await page.addInitScript(()=>{
       Object.defineProperty(navigator,'platform',{get:()=> 'Win32'});
@@ -29,7 +30,13 @@ test('public plugin panel creates, starts and reopens a pinned bot roster throug
     await expect(page.locator('.roster')).toContainText('Readiness unknown');
     await page.reload();
     await page.getByRole('button',{name:'View Worker-1’s role instructions'}).last().click();
-    await expect(page.locator('textarea[readonly]')).toHaveValue(/You have no direct reports/);
+    const instructions=page.locator('textarea[readonly]');
+    await expect(instructions).toHaveValue(/You have no direct reports/);
+    await instructions.focus();
+    const polls=observed.filter(op=>op==='rosterStatus').length;
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await expect.poll(()=>observed.filter(op=>op==='rosterStatus').length).toBeGreaterThan(polls);
+    await expect(instructions).toBeFocused();
     await page.getByRole('button',{name:'Edit roster'}).click();
     await expect(page.locator('[data-bot-seat]').nth(1).locator('option:checked')).toContainText('Raven · Remote');
   } finally {await fixture.close();}

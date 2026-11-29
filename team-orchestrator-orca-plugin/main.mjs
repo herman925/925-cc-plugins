@@ -3841,7 +3841,7 @@ function stockBotPanel({ host, cli, profile, openStore: openStore2 = openTeamSto
         await lstat2(join6(root, ".orca", "team-orchestrator", "team.sqlite"));
       } catch (error) {
         if (error.code !== "ENOENT") throw error;
-        return { value: emptyTeamState(), telemetry: { members: {}, observedAt: null } };
+        return { workspaceKey: scope.workspaceKey, value: emptyTeamState(), telemetry: { members: {}, observedAt: null } };
       }
     }
     if (!stores.has(root)) stores.set(root, openStore2({ userData: profile, projectRoot: root }).catch((error) => {
@@ -3849,7 +3849,7 @@ function stockBotPanel({ host, cli, profile, openStore: openStore2 = openTeamSto
       throw error;
     }));
     const store = await stores.get(root);
-    if (op === "load" || op === "rosterStatus") return { value: store.readSnapshot(), telemetry: { members: {}, observedAt: null } };
+    if (op === "load" || op === "rosterStatus") return { workspaceKey: scope.workspaceKey, value: store.readSnapshot(), telemetry: { members: {}, observedAt: null } };
     if (op === "updateSettings") {
       await authority2();
       return { value: store.updateSettings(params) };
