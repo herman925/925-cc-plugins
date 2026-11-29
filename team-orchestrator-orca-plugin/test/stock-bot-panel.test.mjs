@@ -38,8 +38,18 @@ test('public panel persists a mixed-host roster, role handoff, membership edits 
   assert.equal(edited.teams[0].members[1].roleVersion,2);
   assert.equal(edited.teams[1].members[1].bot.botId,'bot');
   await assert.rejects(reopened({op:'openBot',params:seat}),/current bot seat/);
+  fixture.rename('Nightjar');
+  const sameSeat={...seat,configVersion:2};
+  const renamed=await reopened({op:'openBot',params:sameSeat});
+  assert.match(renamed.destination,/Nightjar/);
+  assert.equal(renamed.chatId,handoff.chatId);
+  const catalog=await reopened({op:'discoverBots'});
+  const binding=catalog.bots.find(row=>row.bot.hostId===local && row.bot.botId===head.bot.botId).bot;
+  const refreshed=(await reopened({op:'updateBotRoster',params:{...edit,requestId:randomUUID(),expectedRevision:edited.revision,configVersion:2,changes:{[head.id]:binding}}})).value.teams[0];
+  assert.equal(refreshed.members[0].roleVersion,head.roleVersion);
+  assert.equal(refreshed.members[0].bot.name,'Nightjar');
   fixture.rePair();
-  await assert.rejects(reopened({op:'openBot',params:{...seat,memberId:worker.id,configVersion:2}}),/unavailable/);
+  await assert.rejects(reopened({op:'openBot',params:{...seat,memberId:worker.id,configVersion:3}}),/unavailable/);
   assert.ok(commands.every(args=>!args.includes('send')&&!args.includes('launch')));
 });
 
