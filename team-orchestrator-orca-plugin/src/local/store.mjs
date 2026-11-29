@@ -17,6 +17,7 @@ import { mkdir, realpath, stat, open } from 'node:fs/promises';
 import { join, isAbsolute, relative, sep } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { planTeam, SETTINGS, validatePersistentState } from '../team.mjs';
+import {botKey, validateBot} from '../bot-members.mjs';
 import { workInput, validateWork, publicWork } from '../work.mjs';
 const FORMAT = 'orca-team-store';
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
@@ -152,7 +153,7 @@ async function openStore({ userData, projectRoot, sqlite = () => import('node:sq
     };
     const archive = team => {
       db.prepare('INSERT INTO team_versions VALUES (?,?,?)').run(team.id, team.configVersion, JSON.stringify(team));
-      for (const member of team.members) db.prepare('INSERT OR IGNORE INTO role_versions VALUES (?,?,?)').run(member.id, member.roleVersion, JSON.stringify({ brief: member.brief, habits: member.habits, collaboration: member.collaboration }));
+      for (const member of team.members) db.prepare('INSERT OR IGNORE INTO role_versions VALUES (?,?,?)').run(member.id, member.roleVersion, JSON.stringify({ brief: member.brief, habits: member.habits, collaboration: member.collaboration,...(member.bot?{bot:member.bot}:{}) }));
     };
     const organization=organizationStore({db,readPrivate,putPrivate,atomic:atomicDispatch,readSnapshot,write,readWork:readCurrentWork,archive,validate:team=>validatePersistentState({...readSnapshot(),teams:[team]})});
     const readOperation = id => { const row = db.prepare('SELECT json FROM receipts WHERE id=?').get(`operation:${id}`); return row ? JSON.parse(row.json) : null; };
@@ -190,6 +191,40 @@ async function openStore({ userData, projectRoot, sqlite = () => import('node:sq
       ...staffing,
       ...questions,
       ...organization,
+      updateBotRoster(input) {
+        return mutate('updateBotRoster',input,next=>{
+          const team = next.teams.find(row=>row.id===input.teamId);
+          if (!team || team.configVersion!==input.configVersion) fail('The roster changed. Reopen Edit roster.');
+          if (listCurrentWorks().some(work=>work.teamId===team.id && work.status!=='completed')) fail('This team has an open native Run. Finish it before changing seat identities.');
+          for (const [id,bot] of Object.entries(input.changes)) {
+            const member=team.members.find(row=>row.id===id);
+            if (!member) fail('Unknown roster seat.');
+            if (member.bot && bot && botKey(member.bot)===botKey(bot)) continue;
+            if (this.readMemberOperation(id) || this.readMemberDispatch(id)) fail('This seat has a managed session. Its identity is reserved.');
+
+            if(bot) member.bot=validateBot(bot);
+            else delete member.bot;
+            member.roleVersion++;
+          }
+          if (Object.keys(team.botRoles??{}).some(id=>team.botRoles[id].state==='submitted')) fail('Check unresolved bot role submissions before editing this roster.');
+          delete team.configuration.bots;
+          team.configVersion++;
+          archive(team);
+        });
+      },
+      recordBotRole(teamId,memberId,version,role,previousState) {
+        return atomicDispatch(()=>{
+          const next=readSnapshot(), team=next.teams.find(row=>row.id===teamId);
+          if(team?.configVersion!==version || !team.members.some(row=>row.id===memberId && row.bot)) fail('Bot roster generation changed.');
+          const key='bot-role:'+teamId+':'+version+':'+memberId;
+          const prior=readPrivate(key);
+          if((prior?.state??null)!==previousState || (prior && prior.operationId!==role.operationId)) fail('Another panel is preparing this role. Reopen the saved roster.');
+          putPrivate(key,role);
+          (team.botRoles??={})[memberId]=role;
+          next.revision++; write(next);
+          return role;
+        });
+      },
       assertReplacementIdle,
       reserveIdleReplacement(input,operation,proof){return mutate('reserveIdleReplacement',input,next=>{
         const team=next.teams.find(t=>t.id===input.teamId),member=team?.members.find(m=>m.id===input.memberId),current=operation.sourceAttemptId?readPrivate(`dispatch:${operation.sourceAttemptId}`):readOperation(operation.requestId);
@@ -440,6 +475,8 @@ async function openStore({ userData, projectRoot, sqlite = () => import('node:sq
         return mutate('createTeam', input, next => {
           if (!scope?.workspaceId || !scope.executionHostId || !['git', 'folder'].includes(scope.kind)) fail('A verified current project and execution host are required before saving.');
           const team = planTeam(input.form);
+          delete team.configuration.bots;
+
           const ids = new Map(team.members.map(member => [member.id, randomUUID()]));
           if (scope.projectPath) team.configuration.projectRoleFiles = 1;
           team.id = randomUUID(); team.createdAt = new Date().toISOString(); team.configVersion = 1; team.scope = publicScope(scope);

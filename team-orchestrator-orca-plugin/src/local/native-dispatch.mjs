@@ -18,6 +18,7 @@ function verifyIntent(task, spec, work, protocol, team, owner, receipt) {
  if(spec.dependencies!==undefined&&(!Array.isArray(spec.dependencies)||spec.dependencies.length>100||spec.dependencies.some(key=>typeof key!=='string'||!/^[A-Za-z0-9-]{1,120}$/.test(key)||key===spec.taskKey)||new Set(spec.dependencies).size!==spec.dependencies.length))throw Error('Invalid application dependencies.');
  if(spec.writeScope!==undefined)declaredWriteScope(spec.writeScope);
  const member=team.members.find(row=>row.id===spec.memberId);
+ if(member?.bot)throw Error('The selected bot receives direct-report assignments by native bot mail.');
  if(!member||member.boss!==work.supervisorMemberId||member.roleVersion!==spec.roleVersion||!same(spec.role,{brief:member.brief,habits:member.habits,collaboration:member.collaboration}))throw Error('Task member, direct supervisor or frozen role version does not match.');
  if(team.configuration?.projectRoleFiles===1&&!spec.instruction.includes(rolePointer(team,member)))throw Error('Native Task must include the saved member role-file instruction.');
  const expected=nativeMutationFingerprint('orchestration.taskCreate',{spec:task.spec,run:work.run.id,callerTerminalHandle:caller(owner)},owner);

@@ -1,6 +1,8 @@
 import {PUBLIC_OPERATIONS,BROKERED_PUBLIC_OPERATIONS} from '../public-operations.mjs';
 import {createNativeRpc,withNativeRuntime} from './native-runtime.mjs';
 import { mediateOperation } from './native-broker.mjs';
+import {BOT_OPERATIONS} from '../public-operations.mjs';
+import {mediateBot} from './bot-operations.mjs';
 import {ensureDispatchDepth,nativeDispatchDepth} from './dispatch-depth.mjs';
 const SLOT = Symbol.for('herman925.team-orchestrator.adapter');
 const KEY = 'herman925.team-orchestrator';
@@ -74,6 +76,36 @@ export async function installAdapter(electron, { version, identity, internalKey 
           if (!response?.ok) throw Object.assign(Error(response?.error?.message || 'Native operation unavailable.'), { code: response?.error?.code ?? 'host_unavailable' });
           return response.result;
         };
+        if(BOT_OPERATIONS.includes(message.args.op)){
+          const list=handlers.get('runtimeEnvironments:list'), remote=handlers.get('runtimeEnvironments:call');
+          const botGate=async method=>{
+            if(['agentSession.send','agentSession.reveal'].includes(method))await authority();
+            else current();
+          };
+          const local=async(method,params)=>{
+            await botGate(method);
+            const response=await runtime(event,{method,...(params===undefined?{}:{params})});
+            current();
+            if(!response?.ok)throw Error(response?.error?.message || 'Native bot operation unavailable.');
+            return response.result;
+          };
+          const environments=async()=>{
+            current();
+            if(!list || handlers.get('runtimeEnvironments:list')!==list) throw Error('Paired-server discovery is unavailable.');
+            return list(event);
+          };
+          const paired=async(bot,method,params)=>{
+            await botGate(method);
+            if(!remote || handlers.get('runtimeEnvironments:call')!==remote) throw Error('Paired-server RPC is unavailable.');
+            const response=await remote(event,{selector:bot.environmentId,expectedEnvironmentPairingRevision:bot.pairingRevision,method,params});
+            current();
+            if(!response?.ok) throw Error(response?.error?.message || 'The paired server is disconnected.');
+            return response.result;
+          };
+          const value=await mediateBot({op:message.args.op,input:message.args.params,invoke,rpc:local,paired,environments,authority});
+          await authority();
+          return {ok:true,value};
+        }
         if(message.args.op==='stopMember'||message.args.op==='recoverStop'){
           const command=async(op,params)=>{const response=await invoke({op,params});if(response?.ok===false)throw Error(response.error?.message??response.error??'Stop command refused.');return response;};
           await authority();const saved=await command(message.args.op==='recoverStop'?'_stopRecover':'_stopPrepare',message.args.params);

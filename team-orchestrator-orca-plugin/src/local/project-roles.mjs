@@ -52,7 +52,7 @@ export async function syncProjectRoles(team, root) {
       await write(path, mergeRole(before, roleText(team, member)), before);
     }
     // Publish the roster last. A partial failed write is repaired before launch.
-    for (const [name, value] of [['configuration.json', { generated: true, teamId: team.id, configVersion: team.configVersion, configuration: team.configuration }], ['roster.json', { generated: true, teamId: team.id, name: team.name, configVersion: team.configVersion, members: team.members.map(({ id, name, boss, role, roleVersion, brief, habits, collaboration, agent, model, effort }) => ({ id, name, boss, role, roleVersion, brief, habits, collaboration, agent, model, effort })) }]]) {
+    for (const [name, value] of [['configuration.json', { generated: true, teamId: team.id, configVersion: team.configVersion, configuration: team.configuration }], ['roster.json', { generated: true, teamId: team.id, name: team.name, configVersion: team.configVersion, members: team.members.map(({ id, name, boss, role, roleVersion, brief, habits, collaboration, agent, model, effort, bot }) => ({ id, name, boss, role, roleVersion, brief, habits, collaboration, agent, model, effort, ...(bot ? {bot} : {}) })) }]]) {
       const path = join(teamDir, name); await write(path, JSON.stringify(value, null, 2) + '\n', await existing(path));
     }
   });

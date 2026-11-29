@@ -1,3 +1,4 @@
+import {distinctBots, validateBot} from './bot-members.mjs';
 export const PRESETS = [
   { label: 'Squad', sketch: '●┬○○○', hint: 'Head + 3 workers', form: { name: 'Squad', structure: 'team', levels: 2, fan: 3, groups: '' } },
   { label: 'All-Purpose Team', sketch: '■┬●●', hint: 'CEO + 2 heads, 4 workers each', form: { name: 'All-Purpose-Team', structure: 'organisation', levels: 3, fan: 4, groups: 'Team 1, Team 2' } },
@@ -75,6 +76,15 @@ export function planTeam(form) {
       tier = next;
     }
   }
+  if (form.bots !== undefined) {
+    if (!form.bots || typeof form.bots !== 'object' || Array.isArray(form.bots)) throw Error('Invalid bot roster.');
+    for (const [seat, bot] of Object.entries(form.bots)) {
+      const member = members.find(row => row.id === seat);
+      if (!member) throw Error('The selected bot seat no longer exists.');
+      member.bot = validateBot(bot);
+    }
+    distinctBots(members);
+  }
   return { name, purpose: form.purpose.trim(), structure: form.structure, members, configuration: { ...form, agents } };
 }
 
@@ -91,6 +101,7 @@ export function validateState(value) {
   let validated = { version: 1, teams: [], settings: { ...SETTINGS } };
   for (const team of value.teams) {
     if (!team || !nameValid(team.name) || typeof team.purpose !== 'string' || team.purpose.length > 500 || !['team', 'organisation'].includes(team.structure) || !Array.isArray(team.members) || !team.members.length || team.members.length > 49) throw new Error('Saved team data is invalid. It has been left untouched.');
+    distinctBots(team.members);
     const ids = new Set();
     const names = new Set();
     for (const member of team.members) {
@@ -131,6 +142,11 @@ export function validatePersistentState(value) {
     if (!uuid(team.id) || teamIds.has(team.id) || !Number.isInteger(team.configVersion) || team.configVersion < 1 || !team.scope || !['git', 'folder'].includes(team.scope.kind) || ! /^(local|ssh:[^\s|]+)$/.test(team.scope.executionHostId) || !/^[a-f0-9]{64}$/.test(team.scope.workspaceKey) || typeof team.scope.displayName !== 'string') throw new Error('Saved team identity or project binding is invalid. It has been left untouched.');
     const { configuration, scope, ...roster } = team;
     validateState({ version: 1, teams: [roster] });
+    for(const [id,role] of Object.entries(team.botRoles??{})) {
+      if(!team.members.some(row=>row.id===id) || !role || !['submitted','recorded','rejected'].includes(role.state)
+        || !Number.isInteger(role.configVersion) || role.configVersion<1 || role.configVersion>team.configVersion
+        || !/^[0-9]+-[0-9a-f]{32}$/.test(role.operationId) || typeof role.sessionId!=='string' || !role.sessionId) throw Error('Invalid saved bot role delivery.');
+    }
     for (const member of team.members) {
       if ((member.preferenceOverride !== undefined && typeof member.preferenceOverride !== 'boolean') || !uuid(member.id) || memberIds.has(member.id) || !Number.isInteger(member.roleVersion) || member.roleVersion < 1 || [member.habits, member.collaboration].some(text => typeof text !== 'string' || text.length > 1500)) throw new Error('Saved role identity/version is invalid. It has been left untouched.');
       memberIds.add(member.id);

@@ -3,10 +3,16 @@ import { DEFAULT_FORM, GLYPHS, planTeam, leadNameIssue, emptyTeamState, validate
 import { createBridge } from './bridge.mjs';
 import { createWorkerBridge } from './worker-bridge.mjs';
 import { initialMembers } from './launch.mjs';
+import {botKey,hasBots} from './bot-members.mjs';
 
 const app = document.getElementById('app');
 const rawCall = createBridge(window.parent);
-const worker = createWorkerBridge(rawCall);
+const stock = window.orca?.plugin?.request && !/Mac/.test(navigator.platform);
+const stockCall = (op,params) => window.orca.plugin.request('botRoster',{op,params},{timeoutMs:60000});
+const worker = stock ? {
+  connect:()=>stockCall('ping'),
+  call:(op,params)=>stockCall(({'storage.get':'load','workspace.readContext':'context'})[op]??op,params)
+} : createWorkerBridge(rawCall);
 const call = (action, params) => worker.call(action, params);
 let connection = 'Panel loaded · worker activation unknown · compatibility layer checking…';
 let connectionReady = false;
@@ -35,6 +41,22 @@ const capabilityViews = new Map();
 let capabilitiesLoading = false;
 let capabilityRetryTimer;
 let claudeContextStatus = null;
+let catalog={bots:[],issues:[]}, editRoster=null, activity=null, roleHandoff=null;
+function seatSelect(member, selected) {
+  const current=selected && botKey(selected);
+  const entry=catalog.bots.find(row=>botKey(row.bot)===current);
+  return `<label class="field">${escape(member.name)} · ${label(member.role)}<select data-bot-seat="${escape(member.id)}"><option value="" ${selected?'':'selected'}>Managed agent</option>${selected&&!entry?`<option value="saved" selected>${escape(selected.name)} · ${escape(selected.hostName)} (saved)</option>`:''}${catalog.bots.map(({bot,chatName,paused},i)=>`<option value="${i}" ${botKey(bot)===current?'selected':''} ${paused?'disabled':''}>${escape(bot.name)} · ${escape(bot.hostName)} · ${escape(chatName)}${paused?' (paused)':''}</option>`).join('')}</select></label>`;
+}
+function botOptions() {
+  return button('Find Orca bots','discover-bots','','small')+catalog.issues.map(issue=>`<p class="validation">${escape(issue)}</p>`).join('');
+}
+function newBotSeats() {
+  try {return planTeam({...form,bots:{}}).members.map(member=>seatSelect(member,form.bots?.[member.id])).join('');} catch {return '';}
+}
+function editRosterView() {
+  const team=state.teams.find(row=>row.id===editRoster.id);
+  return `<section class="section"><h1>Edit @${escape(team.name)} roster</h1>${botOptions()}${team.members.map(member=>seatSelect(member,Object.hasOwn(editRoster.changes,member.id)?editRoster.changes[member.id]:member.bot)).join('')}<div class="actions">${button('Save roster','save-bots',Object.keys(editRoster.changes).length?'':'disabled','primary')}${button('Cancel','roster')}</div></section>`;
+}
 
 const mutation = params => ({ ...params, expectedRevision: state.revision, requestId: crypto.randomUUID() });
 
@@ -55,13 +77,15 @@ function contextCell(member){
   const percent=Math.round(usage.percent),tone=percent<50?'low':percent<80?'medium':'high';
   return `<span class="context-usage ${tone}" title="${escape(title)}"><span>${usage.estimated?'≈':''}${percent}%</span><span class="context-track"><span style="width:${Math.min(100,Math.max(0,percent))}%"></span></span></span>`;
 }
-function preferenceCell(member,field){const row=memberObservation(member),reported=row[field],setting=row[field==='model'?'sessionModel':'sessionEffort']??row[field==='model'?'requestedModel':'requestedEffort'];return reported?escape(reported):`<span title="Configured value; the current CLI has not confirmed its effective ${field}">${escape(setting==='default'?'Default':setting||'—')} <small class="subtle">set</small></span>`;}
+function preferenceCell(member,field){if(member.bot)return '—';const row=memberObservation(member),reported=row[field],setting=row[field==='model'?'sessionModel':'sessionEffort']??row[field==='model'?'requestedModel':'requestedEffort'];return reported?escape(reported):`<span title="Configured value; the current CLI has not confirmed its effective ${field}">${escape(setting==='default'?'Default':setting||'—')} <small class="subtle">set</small></span>`;}
 function memberSessionRequest(team, member) {
   const observed = telemetry.members[member.id];
   const saved = team.launch?.members?.[member.id];
   return observed?.sessionRequestId || (saved?.status === 'created' ? saved.requestId : null);
 }
 function memberSessionButton(team, member, content, className, attrs = '') {
+  if(member.bot && stock) return button(content,'open-bot',`data-team="${team.id}" data-member="${member.id}" aria-label="View ${escape(member.name)}’s role instructions" ${attrs}`,className);
+  if(member.bot) return button(content,'open-bot',`data-team="${team.id}" data-member="${member.id}" aria-label="Open ${escape(member.name)}’s session" ${attrs}`,className);
   const requestId = memberSessionRequest(team, member);
   return button(content, 'open-member', `data-team="${escape(team.id)}" data-member="${escape(member.id)}" data-request="${escape(requestId || '')}" aria-label="Open ${escape(member.name)}’s session" title="${requestId ? `Open ${escape(member.name)}’s session` : 'No saved session is available'}" ${requestId ? '' : 'disabled'} ${attrs}`, className);
 }
@@ -114,11 +138,12 @@ function formView() {
     <section class="section"><h2><span>①</span> Setup</h2><label class="field">Team name<input id="team-name" data-form="name" value="${escape(form.name)}" maxlength="64" autocomplete="off"></label><label class="field">Lead name<input id="lead-names" data-form="leadNames" value="${escape(form.leadNames)}" maxlength="350" autocomplete="off" placeholder="UI, Dev, Review" aria-describedby="lead-names-hint lead-names-validation" aria-invalid="${Boolean(namesIssue)}"></label><small id="lead-names-hint" class="subtle">Optional · Separate names with commas and match the Leads count.</small><small id="lead-names-validation" class="validation" role="status">${escape(namesIssue)}</small><label class="field">Function<textarea id="team-purpose" data-form="purpose" maxlength="500" rows="2" placeholder="What the team is for, in a sentence">${escape(form.purpose)}</textarea></label>
     <div class="staffing-counts"><label class="field">Leads<select aria-label="Leads" data-count="leadCount">${[1,2,3,4,5].map(n=>`<option value="${n}" ${form.leadCount===n?'selected':''}>${n}</option>`).join('')}</select></label><label class="field">Workers per lead<select aria-label="Workers per lead" data-count="workersPerLead">${[1,2,3,4,5].map(n=>`<option value="${n}" ${form.workersPerLead===n?'selected':''}>${n}</option>`).join('')}</select></label></div></section>
     <section class="section"><h2><span>②</span> CLI, model and effort per level</h2><p class="subtle">Default inherits your agent configuration.</p><div class="table-scroll"><table class="models"><thead><tr><th>Level</th><th>CLI</th><th>Model</th><th>Effort</th></tr></thead><tbody>${configRows()}</tbody></table></div>${capabilityNotice(workspace)}${button('Refresh models', 'refresh-capabilities', capabilitiesLoading || !workspace?.selectionToken ? 'disabled' : '', 'small')}</section>
+    <section class="section"><details><summary>Orca bot seats</summary>${botOptions()}<div id="bot-seats">${newBotSeats()}</div></details></section>
     <section class="section"><h2><span>③</span> Organisation preview</h2><div id="preview">${preview()}</div></section>
     ${state.teams.some(t=>!t.launch)?`<details><summary>Unstarted teams</summary>${state.teams.filter(t=>!t.launch).map(t=>button('Launch @'+escape(t.name),'launch-existing',`data-team="${state.teams.indexOf(t)}"`,'small')).join('')}</details>`:''}${projectSummary()}${launchControls()}<div class="actions">${button('Launch team', 'create', creationDisabled() ? 'disabled' : '', 'primary')}${button('Cancel', 'roster', '', 'secondary')}</div>`;
 }
 function creationDisabled() {
-  return busy || capabilitiesLoading || !loaded || !storageAvailable || !workspace?.selectionToken || Boolean(targetError) || Boolean(leadNameIssue(form)) || Boolean(sessionIssue(capabilityViews.get(workspace?.workspaceKey), { requireFresh: false }));
+  return busy || capabilitiesLoading || !loaded || !storageAvailable || !workspace?.selectionToken || Boolean(targetError) || Boolean(leadNameIssue(form)) || (!form.bots && Boolean(sessionIssue(capabilityViews.get(workspace?.workspaceKey), { requireFresh: false })));
 }
 function projectSummary() {
   return `<p class="subtle" aria-label="Current project">Project: ${escape(workspace?.displayName || 'No project selected')}</p>${targetError ? `<p class="validation" role="alert">${escape(targetError)}</p>` : ''}`;
@@ -126,10 +151,16 @@ function projectSummary() {
 function launchControls() {
   return `<p class="subtle">All members start with their saved roles. Give assignments in the highest supervisor’s session.</p>`;
 }
+function botStatus(team,member) {
+  const role=team.botRoles?.[member.id], current=role?.configVersion===team.configVersion;
+  const state=stock?'Readiness unknown':member.bot.route==='client'?'Client admission required':!current?'Role awaiting preparation':role.state==='submitted'?'Role delivery unknown':role.state==='rejected'?'Role delivery rejected':'Role message recorded';
+  const details=activity?.memberId===member.id ? `<p>${escape(activity.detail??'')}${activity.rows.map(row=>`<br>${escape(row.state)} · ${escape(row.id)}`).join('')}</p>` : '';
+  return escape(state)+' '+button('Check mail','bot-activity',`data-team="${team.id}" data-member="${member.id}"`,'small')+details;
+}
 function roster() {
- const teams=workspace?state.teams.filter(t=>t.launch&&t.scope.workspaceKey===workspace.workspaceKey):[];
+ const teams=workspace?state.teams.filter(t=>(t.launch||hasBots(t))&&t.scope.workspaceKey===workspace.workspaceKey):[];
  if(!teams.length)return empty();
- return `<div class="section-heading"><h1>Team roster</h1><div class="team-heading-actions"><small>Updates every 5s</small>${button('Add team','new','','small')}</div></div>${state.settings.chart?`<section class="organisation">${teams.map(team=>`<div class="chart-heading">@${escape(team.name)}</div><div class="tree-scroll">${tree(team.members,null,true,team)}</div>`).join('')}</section>`:''}<div class="team-cards ${state.settings.layout==='columns'?'columns':''}">${teams.map(team=>`<section class="team-card"><header><h2>@${escape(team.name)}</h2><div class="team-heading-actions"><small>${team.members.length} members</small></div></header><div class="table-scroll"><table class="roster"><thead><tr><th>Name</th><th>Role</th><th>CLI</th><th>Status</th><th>Context</th><th>Model</th><th>Effort</th></tr></thead><tbody>${team.members.map(member=>`<tr data-member-row="${member.id}"><td>${memberSessionButton(team,member,`<span aria-hidden="true">${GLYPHS[member.role]}</span> ${escape(member.name)}`,'member-name')}</td><td>${label(member.role)}</td><td>${memberObservation(member).agent==='claude'?'Claude':'Codex'}</td><td data-live-status="${member.id}">${statusCell(member)}</td><td data-live-context="${member.id}">${contextCell(member)}</td><td data-live-model="${member.id}">${preferenceCell(member,'model')}</td><td data-live-effort="${member.id}">${preferenceCell(member,'effort')}</td></tr>`).join('')}</tbody></table></div></section>`).join('')}</div>`;
+ return `<div class="section-heading"><h1>Team roster</h1><div class="team-heading-actions"><small>Updates every 5s</small>${button('Add team','new','','small')}</div></div>${state.settings.chart?`<section class="organisation">${teams.map(team=>`<div class="chart-heading">@${escape(team.name)}</div><div class="tree-scroll">${tree(team.members,null,true,team)}</div>`).join('')}</section>`:''}<div class="team-cards ${state.settings.layout==='columns'?'columns':''}">${teams.map(team=>`<section class="team-card"><header><h2>@${escape(team.name)}</h2><div class="team-heading-actions"><small>${team.members.length} members</small>${button('Edit roster','edit-bots',`data-team="${team.id}"`,'small')}${hasBots(team)?button('Prepare roster','prepare-bots',`data-team="${team.id}"`,'small'):''}</div></header><div class="table-scroll"><table class="roster"><thead><tr><th>Name</th><th>Role</th><th>CLI</th><th>Status</th><th>Context</th><th>Model</th><th>Effort</th></tr></thead><tbody>${team.members.map(member=>`<tr data-member-row="${member.id}"><td>${memberSessionButton(team,member,`<span aria-hidden="true">${GLYPHS[member.role]}</span> ${escape(member.name)}`,'member-name')}</td><td>${label(member.role)}</td><td>${member.bot?escape(member.bot.name)+' · '+escape(member.bot.hostName):memberObservation(member).agent==='claude'?'Claude':'Codex'}</td><td data-live-status="${member.id}">${member.bot?botStatus(team,member):statusCell(member)}</td><td data-live-context="${member.id}">${contextCell(member)}</td><td data-live-model="${member.id}">${preferenceCell(member,'model')}</td><td data-live-effort="${member.id}">${preferenceCell(member,'effort')}</td></tr>`).join('')}</tbody></table></div></section>`).join('')}</div>`;
 }
 function storageRecoveryView(){
  return `<section aria-label="Storage recovery"><h1>Saved storage is unavailable</h1><p>Your saved teams could not be read. Existing data has not been reset.</p><p>Preserve the database together with its WAL, SHM and journal sidecars. Stop the plugin before copying recovery evidence. Use a compatible plugin for a newer schema. Restoring an older backup requires manual reconciliation of later native effects before starting work.</p>${button('Inspect recovery details','storage-recovery','','small')}${storageRecovery?`<dl><dt>Storage status</dt><dd>${escape(storageRecovery.status)}</dd><dt>Found / supported schema</dt><dd>${escape(storageRecovery.foundSchema??'Unreadable')} / ${escape(storageRecovery.supportedSchema)}</dd>${storageRecovery.location?`<dt>Verified local recovery directory</dt><dd>${escape(storageRecovery.location)}</dd>`:''}</dl><p>${escape(storageRecovery.guidance)}</p><h2>Migration backups</h2>${storageRecovery.backups.length?storageRecovery.backups.map(b=>`<p>${escape(b.id)} · ${escape(b.status)} · ${escape(b.createdAt||'Incomplete')}</p>`).join(''):'<p>No verified migration backup is available.</p>'}`:''}</section>`;
@@ -154,11 +185,13 @@ function render() {
   app.innerHTML = `<header class="app-header"><div class="brand"><span aria-hidden="true">◆</span> Team Orchestrator<small>v${escape(__PLUGIN_DISPLAY_VERSION__)}</small></div>${usable ? `<nav aria-label="Team Orchestrator">${[['roster', 'Roster'], ['new', 'New team'], ['settings', 'Settings']].map(([id, text]) => button(text, id, `aria-current="${view === id ? 'page' : 'false'}"`, view === id ? 'active' : '')).join('')}</nav>` : ''}</header><main>${!usable ? loading ? '<p class="loading" role="status">Connecting to Orca…</p>' : unavailableView() : `
     ${problem ? `<div class="notice error" role="alert">${escape(problem)} ${canRetry ? button('Retry storage', 'retry', busy ? 'disabled' : '', 'small') : ''}</div>` : ''}
     ${message ? `<p class="notice success" role="status">${escape(message)}</p>` : ''}
-    ${view === 'new' ? formView() : view === 'settings' ? settingsView() : roster()}`}
+    ${roleHandoff && view==='roster' ? `<section class="section"><h2>Apply this role in Orca</h2><p>${escape(roleHandoff.destination)} · ${escape(roleHandoff.chatId??'Client selects receiving chat')}</p><label class="field">${roleHandoff.head?'Copy this brief and your goal into the Head’s selected conversation. Its assignments carry each direct report’s role.':'Copy these instructions into the selected conversation.'}<textarea readonly>${escape(roleHandoff.brief)}</textarea></label>${button('Close instructions','close-role')}</section>` : ''}
+    ${view === 'new' ? formView() : view === 'edit' ? editRosterView() : view === 'settings' ? settingsView() : roster()}`}
     </main>${usable ? '<footer>Orca · Agent teams</footer>' : ''}`;
   if (busy) for (const control of app.querySelectorAll('button,input,select,textarea')) control.disabled = true;
 }
 function updatePreview() {
+  const seats=document.getElementById('bot-seats'); if(seats) seats.innerHTML=newBotSeats();
   const node = document.getElementById('preview'); if (node) node.innerHTML = preview();
   const issue = leadNameIssue(form), input = document.getElementById('lead-names'), validation = document.getElementById('lead-names-validation');
   if (input) input.setAttribute('aria-invalid', String(Boolean(issue)));
@@ -170,7 +203,7 @@ async function load(retry = false) {
   try {
     const report = await worker.connect({ retry });
     connectionReady = true;
-    connection = `Panel loaded · worker activated · compatibility layer available · ${report.platform} · Orca ${report.appVersion} · worker ${report.workerPid} · agent readiness not verified`;
+    connection = stock ? 'Orca public plugin API · bot roster · owner applies each brief in its selected chat' : `Panel loaded · worker activated · compatibility layer available · ${report.platform} · Orca ${report.appVersion} · worker ${report.workerPid} · agent readiness not verified`;
     const result = await call('storage.get', {});
     state = validatePersistentState(result?.value);
     loaded = true; storageAvailable = true;
@@ -234,16 +267,17 @@ async function createCurrentTeam() {
   for (let i = draft.levels; i < 3; i++) { draft.models[i] = 'default'; draft.efforts[i] = 'default'; }
   busy = true; problem = ''; message = ''; clearTimeout(capabilityRetryTimer); render();
   try {
-    planTeam(draft);
+    const managed=planTeam(draft).members.filter(row=>!row.bot);
     const scope = await refreshTargets();
     if (!scope?.selectionToken || targetError) throw Error(targetError || 'Open a project in Orca to launch a team.');
     // Fresh launch admission is separate from the frozen form catalog. Never clear
     // selected labels or replace the user's choices while checking the host.
     let admission = capabilityViews.get(scope.workspaceKey);
-    if (!admission || Date.now() - admission.observedAt >= 30000) admission = await call('capabilities', { selectionToken: scope.selectionToken });
+    if (managed.length && (!admission || Date.now() - admission.observedAt >= 30000)) admission = await call('capabilities', { selectionToken: scope.selectionToken });
     const preparation = sessionIssue(admission);
-    if (preparation) throw Error(preparation);
+    if (preparation && managed.length) throw Error(preparation);
     for (let i = 0; i < draft.levels; i++) {
+      if(!managed.some(row=>row.level===i+1))continue;
       const issue = preferenceIssue({agent:draft.agents[i],model:draft.models[i],effort:draft.efforts[i]}, admission);
       if (issue) throw Error(issue);
     }
@@ -267,7 +301,9 @@ async function submit(action, params, request) {
   finally { busy = false; render(); }
 }
 async function launchTeam(index) {
-  const team = state.teams[index], members = initialMembers(team);
+  const team = state.teams[index];
+  const members = stock && hasBots(team) ? team.members.filter(member=>!member.boss) : initialMembers(team);
+  if(hasBots(team)) members.sort((a,b)=>Number(Boolean(a.bot))-Number(Boolean(b.bot)) || b.level-a.level);
   if (!members.length) throw Error('No highest supervisor exists in this saved roster.');
   busy = true; problem=''; render();
   try {
@@ -275,13 +311,17 @@ async function launchTeam(index) {
     for (const [position,member] of members.entries()) {
       // The pinned host permits 30 panel admissions / 10 seconds, including
       // native authority rechecks. Pace preparation, never running workers.
-      if(position){message=`Starting ${position+1} of ${members.length} members…`;render();await new Promise(resolve=>setTimeout(resolve,10100));}
+      if(position && !member.bot){message=`Starting ${position+1} of ${members.length} members…`;render();await new Promise(resolve=>setTimeout(resolve,10100));}
       try {
-        const receipt=await call('launchSupervisor',{teamId:team.id,memberId:member.id,requestId:`${team.id}-${member.id}`,configVersion:team.configVersion});
-        if(receipt.status==='created')created++;else failures.push(member.name);
+        const receipt=member.bot
+          ? await call('prepareBot',{teamId:team.id,memberId:member.id,configVersion:team.configVersion})
+          : await call('launchSupervisor',{teamId:team.id,memberId:member.id,requestId:`${team.id}-${member.id}`,configVersion:team.configVersion});
+        if(receipt.status==='owner-handoff') {roleHandoff={...receipt,teamId:team.id,memberId:member.id};message='Roster saved. Apply the Head’s instructions in the selected chat to start assignments.';continue;}
+        if(['created','recorded','mail-only'].includes(receipt.status))created++;else failures.push(member.name);
       }catch(error){failures.push(`${member.name}: ${error.message}`);if(error.code==='dispatch_depth_unavailable'){problem=error.message;break;}}
     }
-    message='';
+    if(!stock) message='';
+    if(hasBots(team) && failures.length) problem=failures.join(' · ');
   } catch (error) { problem = `${error.message} Saved launch intents remain reserved; no automatic retry occurs.`; }
   finally {
     try { state = validatePersistentState((await call('storage.get', {})).value); }
@@ -294,6 +334,32 @@ app.addEventListener('click', async event => {
   const target = event.target.closest('[data-action]');
   if (!target || target.disabled || busy) return;
   const action = target.dataset.action;
+  if(action==='discover-bots' || action==='edit-bots') {
+    busy=true;problem='';message='';render();
+    if(action==='edit-bots'){editRoster={id:target.dataset.team,changes:{}};view='edit';}
+    try{catalog=await call('discoverBots',{});}catch(error){catalog={bots:[],issues:[error.message]};}
+    finally{busy=false;render();const details=document.getElementById('bot-seats')?.closest('details');if(details)details.open=true;}
+    return;
+  }
+  if(action==='save-bots') {
+    const team=state.teams.find(row=>row.id===editRoster.id);
+    if(await submit('updateBotRoster',{teamId:team.id,configVersion:team.configVersion,changes:editRoster.changes})){
+      view='roster';editRoster=null;message='Roster saved.';render();
+    }
+    return;
+  }
+  if(action==='close-role'){roleHandoff=null;render();return;}
+  if(['open-bot','prepare-bots','bot-activity'].includes(action)) {
+    const team=state.teams.find(row=>row.id===target.dataset.team);
+    if(action==='prepare-bots'){await launchTeam(state.teams.indexOf(team));return;}
+    busy=true;problem='';render();
+    try{
+      const result=await call(action==='open-bot'?'openBot':'botActivity',{teamId:team.id,memberId:target.dataset.member,configVersion:team.configVersion});
+      if(result.status==='owner-handoff') roleHandoff={...result,teamId:team.id,memberId:target.dataset.member};
+      if(action==='bot-activity')activity={memberId:target.dataset.member,rows:result.rows,detail:result.detail};
+    }catch(error){problem=error.message;}finally{busy=false;render();}
+    return;
+  }
   if (action === 'new') { await enterNewTeam(); }
   else if (action === 'roster') { view = action; message = ''; render(); }
   else if (action === 'settings') {
@@ -356,15 +422,46 @@ function setLeadCount(count) {
       }
     }
   }
+  remapBotSeats({leadCount:count,levels});
   form.leadCount = count;
   form.levels = levels;
   render();
 }
+function remapBotSeats(change) {
+  if(!form.bots)return;
+  function paths(config) {
+    // Use sibling ordinals under the same role path; display names may be changing in the form.
+    const rows=planTeam({...config,name:'Preview',leadNames:'',bots:{}}).members;
+    const keys=new Map(), counts=new Map();
+    for(const member of rows){
+      const prefix=(keys.get(member.boss)??'')+'/'+member.role;
+      const ordinal=(counts.get(prefix)??0)+1;counts.set(prefix,ordinal);
+      keys.set(member.id,prefix+ordinal);
+    }
+    return keys;
+  }
+  const old=paths(form), byPath=new Map(Object.entries(form.bots).map(([id,bot])=>[old.get(id),bot]));
+  const next={};
+  for(const [id,key] of paths({...form,...change}))if(byPath.has(key))next[id]=byPath.get(key);
+  form.bots=next;
+  if(!Object.keys(next).length)delete form.bots;
+}
 app.addEventListener('change', async event => {
   const target = event.target;
+  if(target.dataset.botSeat) {
+    if(target.value==='saved')return;
+    const bot=target.value===''?null:catalog.bots[Number(target.value)]?.bot;
+    if(view==='edit'){editRoster.changes[target.dataset.botSeat]=bot;render();}
+    else {
+      if(bot)(form.bots??={})[target.dataset.botSeat]=bot;
+      else if(form.bots){delete form.bots[target.dataset.botSeat];if(!Object.keys(form.bots).length)delete form.bots;}
+      updatePreview();
+    }
+    return;
+  }
   if(target.dataset.cleanupWork){if(target.checked)cleanupSelection.add(target.dataset.cleanupWork);else cleanupSelection.delete(target.dataset.cleanupWork);cleanupPreview=null;cleanupRequest=null;render();}
   else if (target.dataset.count === 'leadCount') { setLeadCount(Number(target.value)); }
-  else if (target.dataset.count === 'workersPerLead') { form.workersPerLead = Number(target.value); updatePreview(); }
+  else if (target.dataset.count === 'workersPerLead') { const workersPerLead=Number(target.value);remapBotSeats({workersPerLead});form.workersPerLead=workersPerLead;updatePreview(); }
   else if (target.dataset.agent !== undefined) {
     const i = Number(target.dataset.agent); form.agents[i] = target.value; form.models[i] = 'default'; form.efforts[i] = 'default'; render();
     const caps = capabilityViews.get(workspace?.workspaceKey);

@@ -9,7 +9,10 @@ import {createWakeService} from './wake.mjs';
 import {createStopService} from './stop.mjs';
 import { createLifecycleService } from './lifecycle.mjs';
 import { createQuestionService } from './questions.mjs';
+import {planTeam} from '../team.mjs';
 import { initialMembers } from '../launch.mjs';
+import {botKey, botRoleBrief, hasBots} from '../bot-members.mjs';
+import {verifyBotMail} from './bot-mail-proof.mjs';
 import { createRecoveryService } from './recovery.mjs';
 import { createDispatchService } from './dispatch.mjs';
 import { createNativeRpc } from './native-runtime.mjs';
@@ -89,6 +92,10 @@ export function createExecutor(host, cli, { store, openStore, internalKey, userD
     finally { polling = false; }
   }
   const selections = new Map();
+  let botCatalog;
+  function requireKnownBots(bots) {
+    for(const bot of bots) if(bot && !botCatalog?.bots.some(row=>!row.paused && botKey(row.bot)===botKey(bot) && row.bot.home===bot.home && row.bot.name===bot.name && row.bot.hostName===bot.hostName)) throw Error('The bot selection is unavailable. Refresh bots and select its verified conversation.');
+  }
   const observations = new Map(), capabilities = new Map(), latestObservation = new Map();
   async function workspaceRecord(workspaceId) {
     if (typeof workspaceId !== 'string' || !workspaceId || workspaceId.length > 4096) throw new Error('No verified desktop workspace selection.');
@@ -159,6 +166,26 @@ export function createExecutor(host, cli, { store, openStore, internalKey, userD
       // the panel's own context call must never create a store, so it is the one op that does not open one
       if (op !== 'context') await ensureStore();
       if (op?.startsWith('_')) {
+        if(op==='_verifyBotMail')return verifyBotMail(userData,params);
+        if(op==='_botCatalog') {botCatalog=params;return {saved:true};}
+        if (op==='_updateBotRoster') {
+          requireKnownBots(Object.values(params.changes));
+          const value=store.updateBotRoster(params);
+          await syncTeamRoles(params.teamId);
+          return {value};
+        }
+        if (op==='_botSeat') {
+          const team=store.readSnapshot().teams.find(row=>row.id===params.teamId);
+          const member=team?.members.find(row=>row.id===params.memberId);
+          if(!member?.bot || team.configVersion!==params.configVersion) throw Error('The saved bot seat changed. Reopen the roster.');
+          const addresses={};
+          for (const row of team.members.filter(row=>!row.bot)) {
+            const binding=store.readMemberOperation(row.id);
+            if(binding?.status==='created' && store.isActiveOperation(binding)) addresses[row.id]=binding.kind==='structured'?'orca_session_id:'+binding.sessionId:binding.handle;
+          }
+          return {team,member,addresses};
+        }
+        if (op==='_botRoleRecord') return store.recordBotRole(params.teamId,params.memberId,params.configVersion,params.role,params.previousState);
         if(op==='_teamDepth'){
           if(Object.keys(params).some(key=>!['teamId','configVersion','memberId','observationId'].includes(key)))throw Error('Invalid team depth selection.');
           const team=store.readSnapshot().teams.find(row=>row.id===params.teamId);
@@ -239,7 +266,18 @@ export function createExecutor(host, cli, { store, openStore, internalKey, userD
           if (verifiedScope(await workspaceRecord(scope.workspaceId)).workspaceKey !== scope.workspaceKey) throw Error('The bound workspace or execution host changed.');
           if (latestObservation.get(scope.workspaceKey) !== params.observationId) throw Error('Launch capability admission was superseded.');
           await syncTeamRoles(team.id);
-          const prepared = store.prepareOperation(input, { scope, nativeRequest: nativeLaunchIntent(team, member, scope), roleVersion: member.roleVersion, title: `${team.name}/${member.name}`, executionHostId: scope.executionHostId, runtimeId: observed.runtimeId, hostGeneration: observed.hostGeneration });
+          const nativeRequest=nativeLaunchIntent(team,member,scope);
+          if(hasBots(team)) {
+            const addresses={};
+            for(const row of team.members.filter(row=>!row.bot)) {
+              const saved=store.readMemberOperation(row.id);
+              if(saved?.status==='created' && store.isActiveOperation(saved)) addresses[row.id]=saved.kind==='structured'?'orca_session_id:'+saved.sessionId:saved.handle;
+            }
+            const localHostId=(await rpc('status.get')).hostDescriptor?.installationId;
+            if(!localHostId) throw Error('The local Orca installation identity is unavailable.');
+            nativeRequest.prompt.text=botRoleBrief(team,member,localHostId,addresses);
+          }
+          const prepared = store.prepareOperation(input, { scope, nativeRequest, roleVersion: member.roleVersion, title: `${team.name}/${member.name}`, executionHostId: scope.executionHostId, runtimeId: observed.runtimeId, hostGeneration: observed.hostGeneration });
           return prepared.fresh ? plan(prepared.operation) : { receipt: publicOperation(prepared.operation) };
         }
         if (op === '_launchValidate') {
@@ -362,11 +400,13 @@ export function createExecutor(host, cli, { store, openStore, internalKey, userD
         const workspace = await workspaceRecord(selected.workspaceId);
         const verified = verifiedScope(workspace);
         if (verified.workspaceKey !== selected.workspaceKey) throw new Error('The execution host changed. Try launching again to read the current project.');
-        if (params.form.sessionMode === true) {
+        requireKnownBots(Object.values(params.form.bots??{}));
+        if (params.form.sessionMode === true && planTeam(params.form).members.some(row=>!row.bot)) {
           const issue = sessionIssue(capabilities.get(selected.workspaceKey));
           if (issue) throw Error(issue);
         }
         for (let level = 0; level < 3; level++) {
+          if(params.form.bots && !planTeam(params.form).members.some(row=>row.level===level+1 && !row.bot))continue;
           const issue = preferenceIssue({ agent: params.form.agents?.[level] ?? 'codex', model: params.form.models?.[level], effort: params.form.efforts?.[level] }, capabilities.get(selected.workspaceKey));
           if (issue) throw Error(issue);
         }

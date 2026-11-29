@@ -1,6 +1,9 @@
 import {ensureDispatchDepth,requiredDispatchDepth} from '../src/local/dispatch-depth.mjs';
 import {inspectTeamStorage} from '../src/local/storage-maintenance.mjs';
 import { mediateOperation } from '../src/local/native-broker.mjs';
+import {BOT_OPERATIONS} from '../src/public-operations.mjs';
+import {mediateBot} from '../src/local/bot-operations.mjs';
+import {botFixture} from '../test/bot-fixture.mjs';
 // Development/test host only: real plugin persistence/service, fake Orca boundary.
 import http from 'node:http';
 import { spawn } from 'node:child_process';
@@ -211,6 +214,7 @@ async function fixture(id, mode) {
       }
       throw Error('Unknown fixture read');
     };
+    const botRuntime=mode==='bot-mail'?botFixture(nativeDb):null;
     executor = createExecutor({ call: async () => ({ value: null }) }, cli, { store, internalKey, userData: profile, claudeContextOptions:{configDir:join(profile,'claude'),helperPath:resolve('claude-statusline.cjs'),executable:process.execPath,electron:false,platform:'darwin'}, nativeRpc: runtime });
     return { profile, store, executor, nativeDb, journal, async statuslineUpdate(){
       if(mode!=='terminal-context')return;
@@ -223,6 +227,13 @@ async function fixture(id, mode) {
         await new Promise((resolve,reject)=>{const child=spawn(process.execPath,[join(bridge,'statusline.cjs'),join(bridge,'bridge.json')],{env:{...process.env,ORCA_PANE_KEY:launch.outcome.paneKey,CLAUDE_JOB_DIR:''},stdio:['pipe','ignore','ignore']});child.on('error',reject);child.on('close',code=>code?reject(Error('Fixture statusline failed')):resolve());child.stdin.end(JSON.stringify(payload));});
       }
     },restartDesktop(){runtimeEpoch='fixture-runtime-after-restart';}, async mediate(op, input) {
+      if(BOT_OPERATIONS.includes(op)){
+        if(!botRuntime)throw Error('Bot discovery is unavailable on this fixture host.');
+        const team=store.readSnapshot().teams.find(row=>row.id===input.teamId);
+        return mediateBot({op,input,invoke:args=>executor.execute({...args,internalKey}),rpc:botRuntime.api('desk',team),
+          paired:(route,method,p)=>{assert.equal(route.environmentId,'pair');assert.equal(route.pairingRevision,1);return botRuntime.api('server',team)(method,p);},
+          environments:botRuntime.environments,authority:async()=>{}});
+      }
       if(op==='stopMember'||op==='recoverStop'){
         const row=await executor.execute({op:op==='recoverStop'?'_stopRecover':'_stopPrepare',params:input,internalKey}),plan=op==='recoverStop'?row.plan:await executor.execute({op:'_stopValidate',params:{requestId:row.requestId},internalKey});
         if(plan){let receipt,error;try{receipt=await runtime(plan.method,plan.params,plan.envelope);}catch(e){error={message:e.message,native:e.native===true,code:e.code};}await executor.execute({op:'_stopSettle',params:{requestId:row.requestId,receipt,error},internalKey});}
@@ -271,7 +282,7 @@ http.createServer(async (req, res) => {
       if(op==='storageRecovery')return reply(await inspectTeamStorage({userData:f.profile}));
       if(mode==='goal-lifecycle-observe'&&op==='decideWork')for(let n=0;n<2;n++)await f.executor.execute({op:'checkWork',params:{workId:params.workId}}); // Background checks after the UI captured its decision version.
 
-      if (['saveStaffing','stopMember','recoverStop','decideWork', 'startNextGoal', 'capabilities', 'launchSupervisor', 'recoverLaunch', 'openMember','replaceMember'].includes(op)) return reply(await f.mediate(op, params));
+      if ([...BOT_OPERATIONS,'saveStaffing','stopMember','recoverStop','decideWork', 'startNextGoal', 'capabilities', 'launchSupervisor', 'recoverLaunch', 'openMember','replaceMember'].includes(op)) return reply(await f.mediate(op, params));
       const result=await f.executor.execute({ op, params, workspaceId: mode === 'folder' ? 'folder:/fixture/folder' : 'repo::/fixture/project' });
       if(op==='claudeContext'&&params.enabled===true)await f.statuslineUpdate();
       return reply(result);

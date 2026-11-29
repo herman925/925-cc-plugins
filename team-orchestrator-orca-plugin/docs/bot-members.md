@@ -1,0 +1,34 @@
+# Orca bot team members
+
+In **New team**, expand **Orca bot seats**, select **Find Orca bots** and choose a host, bot and conversation for each seat. **Roster → Edit roster** changes an existing seat. Refresh discovery after a rename or re-pair. The member keeps its seat ID when you change its binding. Each team's role revision and saved conversation belong to that team. A bot may participate in several teams. Bot settings, Soul, memory, schedules, connectors and skills stay under Orca's control.
+
+## Starting work
+
+On the public Windows and Linux plugin host, an all-bot roster opens the Head’s instructions after saving. Place that brief and the team goal into the exact Head conversation named on screen. Its delegations carry the enrolled Lead and Worker instructions. You may also open an individual seat’s instructions. These are owner handoffs. The software cannot confirm that the owner pasted the brief. Readiness remains unknown. The stock plugin interface in Orca 1.4.280 exposes same-plugin worker calls, workspace identity and the CLI. It provides no operation to send owner input into or reveal an exact bot chat. Managed agent launches still require the existing native adapter.
+
+Where the installed compatibility adapter and native methods are available, **Prepare roster** submits role briefs to the saved sessions and records the submission before sending. Reopening a selected bot goes through its saved host and canonical chat. A lost acknowledgement is checked against the original operation ID. An uncertain submission remains visible and prevents rebinding until resolved. A paused bot, missing chat or changed installation blocks the operation.
+
+Workers answer the original assignment using its native message ID. Leads assign work to direct reports and independently review each result. The Head collects its direct reports’ results and takes decisions to the owner in the Head chat. Every subject identifies the team, roster generation and seat. Use **Check mail** to inspect the current generation. The native proof path correlates the original assignment, result and supervisor review. Owner acceptance remains a separate action in the Head chat. The stock CLI exposes a bounded inbox view and cannot attest all three steps. An item number alone proves none of them.
+
+## Paired routing
+
+| Direction of a new question | Route from the sender’s host | Constraint |
+| --- | --- | --- |
+| Same host | `--to bot:<id> --chat <chatId>` | The selected chat must still exist. |
+| Client to server | `--on <environmentId> --to bot:<id> --chat <chatId>` | Bind the server installation and local pairing revision. |
+| Server to client | `--on-client <installationId> --to bot:<id>` | The client must listen and admit the ask. Orca chooses the chat. Non-Home pinned destinations cannot be guaranteed. |
+| Reply to an existing question | `orchestration reply --id <originalId>` | Orca owns the return route. Admission, message storage and a completed result are separate states. |
+
+A client-only advertisement supports mail. It exposes neither chat selection nor an owner-facing Head session. A new ask between two unrelated servers needs a verified route. Mixed teams also need a recorded native address for each managed agent. The panel cannot attest review by a managed agent across every pairing. Use the original thread and evidence when the panel reports an unverified outcome.
+
+## Verification
+
+| Coverage | Evidence |
+| --- | --- |
+| Local and server Worker, Lead and Head | Two Playwright scenarios use the real New team, Edit roster, preparation, reopen and Check mail operations with scripted native hosts and disposable bots. Each hierarchy contains both hosts, delegates two levels and produces independently linked direct-manager replies. |
+| Public worker and CLI | Fixture coverage goes through the public handler, project store, discovery and owner handoff. Live read-only CLI inventory on Windows 1.4.280 found local bots and one paired server with a bot. |
+| Provider-backed role acceptance | Pending disposable local and remote identities, dev worker approval and a listening client for reverse-route delivery. No active owner chat was used as a test recipient. |
+| Compatibility adapter | The pinned older host fixtures cover the existing native agent-team contract. The newer bot mail methods are feature-detected and exercised with host fixtures. Running those fixtures does not establish that any pinned older build implements the newer methods. |
+
+Native mailbox inspection is bounded to the latest 100 entries per seat. After evidence expires or an exact pairing or conversation can no longer be inspected, the panel can report an unverified result. Keep the original native request and result IDs in the task and the Head’s owner-facing summary.
+

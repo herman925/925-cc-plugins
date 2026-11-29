@@ -149,7 +149,7 @@ export function createWorkService({store,rpc,userData,consent}){
   async verifyWork(id,forSend=false,options){const work=store.readCurrentWork(id);if(!work)throw Error('Saved work not found.');return withNativeRuntime(rpc,controlRuntime(work),()=>verify(work,forSend,options));},
   async ensureSession(teamId){
    const state=store.readSnapshot(),team=state.teams.find(t=>t.id===teamId),head=team?.members.find(m=>!m.boss);
-   if(!head||team.configuration.sessionMode===false)return null;
+   if(!head||team.configuration.sessionMode===false||team.members.some(row=>row.bot))return null;
    const existing=store.listCurrentWorks().find(w=>w.teamId===teamId&&w.status!=='completed');
    if(existing){if(existing.mode==='supervisor-session'&&existing.input.state==='not_sent'&&!existing.nativeSend)return serial(existing.id,()=>deliver(store.readCurrentWork(existing.id)));return existing;}
    const binding=store.readMemberOperation(head.id);if(binding?.status!=='created'||!store.isActiveOperation(binding))return null;

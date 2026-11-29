@@ -5,6 +5,7 @@ export function initialMembers(team, mode = team.configuration?.launchMode ?? 'o
 }
 
 export function memberLaunch(team, member, workspaceKey) {
+  if (member.bot) throw Error('This seat belongs to an existing Orca bot. A new agent cannot replace it.');
   if (!team.id || !/^[a-z0-9-]{1,80}$/i.test(team.id)) throw new Error('Missing launch request identity.');
   const boss = team.members.find(row => row.id === member.boss);
   const reports = team.members.filter(row => row.boss === member.id);

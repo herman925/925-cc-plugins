@@ -69,7 +69,8 @@ test('member names and vertical tree nodes open exact sessions through refresh a
   expect(nodes[1].x).toBeGreaterThan(nodes[0].x);
   for(let i=2;i<nodes.length;i++){expect(nodes[i].x).toBe(nodes[1].x);expect(nodes[i].y).toBeGreaterThan(nodes[i-1].y);}
   await expect(panel(page).getByRole('button',{name:'Open supervisor',exact:true})).toHaveCount(0);
-  await expect(panel(page).locator('.team-card button')).toHaveCount(4);
+  await expect(panel(page).locator('.team-card button.member-name')).toHaveCount(4);
+  await expect(panel(page).getByRole('button',{name:'Edit roster'})).toHaveCount(1);
   for(const name of ['Role and preferences','Session controls and diagnostics','Save role','Save preferences','Pause new assignments'])await expect(panel(page).getByText(name,{exact:true})).toHaveCount(0);
  };
  const opens=await page.evaluate(()=>bridgeCalls.filter(c=>c.params?.teamWorker?.args?.op==='openMember').map(c=>c.params.teamWorker.args.params));
