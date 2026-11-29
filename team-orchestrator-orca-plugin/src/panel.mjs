@@ -53,6 +53,7 @@ const capabilityViews = new Map();
 let capabilitiesLoading = false;
 let capabilityRetryTimer;
 let claudeContextStatus = null;
+let claudeContextProblem = '';
 let catalog={bots:[],issues:[]}, editRoster=null, activity=null, roleHandoff=null;
 function seatSelect(member, selected) {
   const current=selected && botKey(selected);
@@ -188,7 +189,8 @@ function cleanupView(){
 }
 function claudeContextView() {
   const status=claudeContextStatus;
-  return `<section class="section" aria-label="Claude context"><h2>Claude context</h2><p>${escape(status?.detail||'Checking Claude context connection…')}</p>${status?.supported?`${button(status.enabled?'Disconnect Claude context':'Connect Claude context','claude-context-toggle','','small')}<p class="subtle">Applies to Claude user settings on this Mac. Disconnect restores the previous status line.</p>`:''}</section>`;
+  const detail=status?.detail ?? (claudeContextProblem ? '' : 'Checking Claude context connection…');
+  return `<section class="section" aria-label="Claude context"><h2>Claude context</h2>${detail?`<p>${escape(detail)}</p>`:''}${claudeContextProblem?`<p class="notice error" role="alert">${escape(claudeContextProblem)}</p>`:''}${status?.supported?`${button(status.enabled?'Disconnect Claude context':'Connect Claude context','claude-context-toggle','','small')}<p class="subtle">Applies to Claude user settings on this Mac. Disconnect restores the previous status line.</p>`:''}</section>`;
 }
 function settingsView() {
   return `<h1>Settings</h1><section class="section" aria-label="Connection"><h2>Connection</h2><p>Connected to Orca</p>${button('Test connection', 'test-connection', '', 'small')}<details><summary>Technical details</summary><p>${escape(connection)}</p></details></section>${claudeContextView()}${cleanupView()}<section class="section"><h2>Roster display</h2><label class="check"><input type="checkbox" data-setting="chart" ${state.settings.chart ? 'checked' : ''} ${busy || !loaded ? 'disabled' : ''}> Show organisation tree</label><label class="field">Team cards<select data-setting="layout" ${busy || !loaded ? 'disabled' : ''}><option value="stacked" ${state.settings.layout === 'stacked' ? 'selected' : ''}>Stacked</option><option value="columns" ${state.settings.layout === 'columns' ? 'selected' : ''}>Side by side when there is room</option></select></label></section><section class="section"><h2>Team launching</h2><p>Launch calls go to the bundled worker on your PC through the runtime adapter. Orca opens agent tabs on each team's saved project and execution host and passes each role brief as its startup prompt. The panel records actual created-tab receipts; it does not infer readiness or provider session IDs.</p><p>Default model and effort inherit agent configuration. New teams start all roster members. Tasks share the selected directory. Scope coordination does not isolate undeclared filesystem writes.</p></section>`;
@@ -394,16 +396,19 @@ app.addEventListener('click', async event => {
     return;
   }
   if (action === 'new') { await enterNewTeam(); }
-  else if (action === 'roster') { view = action; message = ''; render(); }
+  else if (action === 'roster') {
+    if (view === 'settings') { problem = ''; canRetry = false; }
+    view = action; message = ''; render();
+  }
   else if (action === 'settings') {
-    view=action;message='';busy=true;render();
-    try{claudeContextStatus=await call('claudeContext',{});}catch(error){problem=error.message;}
+    view=action;message='';problem='';canRetry=false;claudeContextStatus=null;claudeContextProblem='';busy=true;render();
+    try{claudeContextStatus=await call('claudeContext',{});}catch(error){claudeContextProblem=error.message;}
     finally{busy=false;render();}
   }
   else if (action === 'claude-context-toggle') {
-    busy=true;problem='';message='';render();
+    busy=true;claudeContextProblem='';message='';render();
     try{claudeContextStatus=await call('claudeContext',{enabled:!claudeContextStatus.enabled});message=claudeContextStatus.enabled?'Claude context connected. Updates appear when Claude refreshes its status line.':'Previous Claude status line restored.';}
-    catch(error){problem=error.message;}
+    catch(error){claudeContextProblem=error.message;}
     finally{busy=false;render();}
   }
   else if (action === 'failure-details') { showFailureDetails = !showFailureDetails; render(); }

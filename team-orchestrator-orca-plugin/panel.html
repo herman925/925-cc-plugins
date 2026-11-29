@@ -866,6 +866,7 @@ button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(
   var capabilitiesLoading = false;
   var capabilityRetryTimer;
   var claudeContextStatus = null;
+  var claudeContextProblem = "";
   var catalog = { bots: [], issues: [] };
   var editRoster = null;
   var activity = null;
@@ -1027,7 +1028,8 @@ button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(
   }
   function claudeContextView() {
     const status = claudeContextStatus;
-    return `<section class="section" aria-label="Claude context"><h2>Claude context</h2><p>${escape(status?.detail || "Checking Claude context connection\u2026")}</p>${status?.supported ? `${button(status.enabled ? "Disconnect Claude context" : "Connect Claude context", "claude-context-toggle", "", "small")}<p class="subtle">Applies to Claude user settings on this Mac. Disconnect restores the previous status line.</p>` : ""}</section>`;
+    const detail = status?.detail ?? (claudeContextProblem ? "" : "Checking Claude context connection\u2026");
+    return `<section class="section" aria-label="Claude context"><h2>Claude context</h2>${detail ? `<p>${escape(detail)}</p>` : ""}${claudeContextProblem ? `<p class="notice error" role="alert">${escape(claudeContextProblem)}</p>` : ""}${status?.supported ? `${button(status.enabled ? "Disconnect Claude context" : "Connect Claude context", "claude-context-toggle", "", "small")}<p class="subtle">Applies to Claude user settings on this Mac. Disconnect restores the previous status line.</p>` : ""}</section>`;
   }
   function settingsView() {
     return `<h1>Settings</h1><section class="section" aria-label="Connection"><h2>Connection</h2><p>Connected to Orca</p>${button("Test connection", "test-connection", "", "small")}<details><summary>Technical details</summary><p>${escape(connection)}</p></details></section>${claudeContextView()}${cleanupView()}<section class="section"><h2>Roster display</h2><label class="check"><input type="checkbox" data-setting="chart" ${state.settings.chart ? "checked" : ""} ${busy || !loaded ? "disabled" : ""}> Show organisation tree</label><label class="field">Team cards<select data-setting="layout" ${busy || !loaded ? "disabled" : ""}><option value="stacked" ${state.settings.layout === "stacked" ? "selected" : ""}>Stacked</option><option value="columns" ${state.settings.layout === "columns" ? "selected" : ""}>Side by side when there is room</option></select></label></section><section class="section"><h2>Team launching</h2><p>Launch calls go to the bundled worker on your PC through the runtime adapter. Orca opens agent tabs on each team's saved project and execution host and passes each role brief as its startup prompt. The panel records actual created-tab receipts; it does not infer readiness or provider session IDs.</p><p>Default model and effort inherit agent configuration. New teams start all roster members. Tasks share the selected directory. Scope coordination does not isolate undeclared filesystem writes.</p></section>`;
@@ -1038,7 +1040,7 @@ button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(
   function render() {
     app.setAttribute("aria-busy", String(busy));
     const usable = connectionReady && loaded && storageAvailable;
-    app.innerHTML = `<header class="app-header"><div class="brand"><span aria-hidden="true">\u25C6</span> Team Orchestrator<small>v${escape("0.1.27")}</small></div>${usable ? `<nav aria-label="Team Orchestrator">${[["roster", "Roster"], ["new", "New team"], ["settings", "Settings"]].map(([id, text]) => button(text, id, `aria-current="${view === id ? "page" : "false"}"`, view === id ? "active" : "")).join("")}</nav>` : ""}</header><main>${!usable ? loading ? '<p class="loading" role="status">Connecting to Orca\u2026</p>' : unavailableView() : `
+    app.innerHTML = `<header class="app-header"><div class="brand"><span aria-hidden="true">\u25C6</span> Team Orchestrator<small>v${escape("0.1.28")}</small></div>${usable ? `<nav aria-label="Team Orchestrator">${[["roster", "Roster"], ["new", "New team"], ["settings", "Settings"]].map(([id, text]) => button(text, id, `aria-current="${view === id ? "page" : "false"}"`, view === id ? "active" : "")).join("")}</nav>` : ""}</header><main>${!usable ? loading ? '<p class="loading" role="status">Connecting to Orca\u2026</p>' : unavailableView() : `
     ${problem ? `<div class="notice error" role="alert">${escape(problem)} ${canRetry ? button("Retry storage", "retry", busy ? "disabled" : "", "small") : ""}</div>` : ""}
     ${message ? `<p class="notice success" role="status">${escape(message)}</p>` : ""}
     ${roleHandoff && view === "roster" && state.teams.some((t) => t.id === roleHandoff.teamId && t.configVersion === roleHandoff.configVersion && t.scope.workspaceKey === workspace?.workspaceKey) ? `<section class="section"><h2>Apply this role in Orca</h2><p>${escape(roleHandoff.destination)} \xB7 ${escape(roleHandoff.chatId ?? "Client selects receiving chat")}</p><label class="field">${roleHandoff.head ? "Copy this brief and your goal into the Head\u2019s selected conversation. Its assignments carry each direct report\u2019s role." : "Copy these instructions into the selected conversation."}<textarea readonly>${escape(roleHandoff.brief)}</textarea></label>${button("Close instructions", "close-role")}</section>` : ""}
@@ -1371,32 +1373,40 @@ button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(
     if (action === "new") {
       await enterNewTeam();
     } else if (action === "roster") {
+      if (view === "settings") {
+        problem = "";
+        canRetry = false;
+      }
       view = action;
       message = "";
       render();
     } else if (action === "settings") {
       view = action;
       message = "";
+      problem = "";
+      canRetry = false;
+      claudeContextStatus = null;
+      claudeContextProblem = "";
       busy = true;
       render();
       try {
         claudeContextStatus = await call("claudeContext", {});
       } catch (error) {
-        problem = error.message;
+        claudeContextProblem = error.message;
       } finally {
         busy = false;
         render();
       }
     } else if (action === "claude-context-toggle") {
       busy = true;
-      problem = "";
+      claudeContextProblem = "";
       message = "";
       render();
       try {
         claudeContextStatus = await call("claudeContext", { enabled: !claudeContextStatus.enabled });
         message = claudeContextStatus.enabled ? "Claude context connected. Updates appear when Claude refreshes its status line." : "Previous Claude status line restored.";
       } catch (error) {
-        problem = error.message;
+        claudeContextProblem = error.message;
       } finally {
         busy = false;
         render();
