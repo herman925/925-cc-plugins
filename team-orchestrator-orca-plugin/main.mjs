@@ -415,7 +415,7 @@ function validatePersistentState(value) {
     const { configuration, scope, ...roster } = team;
     validateState({ version: 1, teams: [roster] });
     for (const member of team.members) {
-      if (member.preferenceOverride !== void 0 && typeof member.preferenceOverride !== "boolean" || !uuid(member.id) || memberIds.has(member.id) || !Number.isInteger(member.roleVersion) || member.roleVersion < 1 || [member.habits, member.collaboration].some((text9) => typeof text9 !== "string" || text9.length > 1500)) throw new Error("Saved role identity/version is invalid. It has been left untouched.");
+      if (member.preferenceOverride !== void 0 && typeof member.preferenceOverride !== "boolean" || !uuid(member.id) || memberIds.has(member.id) || !Number.isInteger(member.roleVersion) || member.roleVersion < 1 || [member.habits, member.collaboration].some((text10) => typeof text10 !== "string" || text10.length > 1500)) throw new Error("Saved role identity/version is invalid. It has been left untouched.");
       memberIds.add(member.id);
     }
     teamIds.add(team.id);
@@ -430,29 +430,29 @@ function workInput(input) {
   return input;
 }
 function validateWork(work) {
-  const text9 = (value, max = 4096) => typeof value === "string" && value.length > 0 && value.length <= max;
+  const text10 = (value, max = 4096) => typeof value === "string" && value.length > 0 && value.length <= max;
   const fail4 = () => {
     throw Error("Saved TeamWork evidence is damaged; existing data was preserved.");
   };
-  if (!work || work.format !== "team-work-v1" || !text9(work.id, 120) || !text9(work.teamId, 120) || !text9(work.requestId, 120) || !text9(work.supervisorMemberId, 120) || !text9(work.objective, 8e3) || !text9(work.protocolToken, 120) || !Number.isSafeInteger(work.version) || work.version < 1 || !Number.isSafeInteger(work.configVersion) || work.configVersion < 1 || !Number.isSafeInteger(work.roleVersion) || work.roleVersion < 1 || !["preparing", "awaiting_input", "awaiting_run", "active", "needs_attention", "awaiting_acceptance", "completed"].includes(work.status)) fail4();
+  if (!work || work.format !== "team-work-v1" || !text10(work.id, 120) || !text10(work.teamId, 120) || !text10(work.requestId, 120) || !text10(work.supervisorMemberId, 120) || !text10(work.objective, 8e3) || !text10(work.protocolToken, 120) || !Number.isSafeInteger(work.version) || work.version < 1 || !Number.isSafeInteger(work.configVersion) || work.configVersion < 1 || !Number.isSafeInteger(work.roleVersion) || work.roleVersion < 1 || !["preparing", "awaiting_input", "awaiting_run", "active", "needs_attention", "awaiting_acceptance", "completed"].includes(work.status)) fail4();
   if (work.mode !== void 0 && work.mode !== "supervisor-session") fail4();
-  if (work.parent && (!text9(work.teamWorkId, 120) || work.teamWorkId === work.id || !["workId", "runId", "taskId", "dispatchId", "attemptId"].every((k) => text9(work.parent[k], 256)) || !Number.isSafeInteger(work.parent.generation) || work.parent.generation < 1 || (work.binding?.sourceAttemptId ?? work.binding?.originAttemptId) !== work.parent.attemptId)) fail4();
+  if (work.parent && (!text10(work.teamWorkId, 120) || work.teamWorkId === work.id || !["workId", "runId", "taskId", "dispatchId", "attemptId"].every((k) => text10(work.parent[k], 256)) || !Number.isSafeInteger(work.parent.generation) || work.parent.generation < 1 || (work.binding?.sourceAttemptId ?? work.binding?.originAttemptId) !== work.parent.attemptId)) fail4();
   const scope = work.scope, binding = work.binding;
-  if (!scope || !text9(scope.workspaceId) || !text9(scope.displayName) || !["git", "folder"].includes(scope.kind) || !/^(local|ssh:[^\s|]+)$/.test(scope.executionHostId) || !/^[a-f0-9]{64}$/.test(scope.workspaceKey) || !binding || binding.status !== "created" || binding.teamId !== work.teamId || binding.memberId !== work.supervisorMemberId || !text9(binding.requestId, 120) || !text9(binding.runtimeId, 256) || !["structured", "terminal"].includes(binding.kind) || !text9(binding.handle) || binding.scope?.workspaceId !== scope.workspaceId || binding.scope?.executionHostId !== scope.executionHostId || binding.scope?.workspaceKey !== scope.workspaceKey || binding.kind === "structured" && !text9(binding.sessionId)) fail4();
+  if (!scope || !text10(scope.workspaceId) || !text10(scope.displayName) || !["git", "folder"].includes(scope.kind) || !/^(local|ssh:[^\s|]+)$/.test(scope.executionHostId) || !/^[a-f0-9]{64}$/.test(scope.workspaceKey) || !binding || binding.status !== "created" || binding.teamId !== work.teamId || binding.memberId !== work.supervisorMemberId || !text10(binding.requestId, 120) || !text10(binding.runtimeId, 256) || !["structured", "terminal"].includes(binding.kind) || !text10(binding.handle) || binding.scope?.workspaceId !== scope.workspaceId || binding.scope?.executionHostId !== scope.executionHostId || binding.scope?.workspaceKey !== scope.workspaceKey || binding.kind === "structured" && !text10(binding.sessionId)) fail4();
   if (work.nativeObjective !== `TeamWork ${work.id} ${work.protocolToken}
 ${work.objective}` || !["not_sent", "sending", "accepted", "queued", "unknown", "rejected"].includes(work.input?.state) || !["unknown", "observed"].includes(work.processing?.state) || !["unverified", "verified", "fenced"].includes(work.run?.state)) fail4();
-  if (work.run.state === "verified" && (!text9(work.run.id, 256) || !Number.isSafeInteger(work.run.consumerGeneration) || work.run.consumerGeneration < 1)) fail4();
+  if (work.run.state === "verified" && (!text10(work.run.id, 256) || !Number.isSafeInteger(work.run.consumerGeneration) || work.run.consumerGeneration < 1)) fail4();
   if (work.input.state !== "not_sent" && (!work.nativeSend || !["agentSession.send", "terminal.send"].includes(work.nativeSend.method) || !work.nativeSend.params)) fail4();
   if (work.nativeSend) {
     const request = work.nativeSend.params, instance = work.instance;
     if (!instance || instance.kind !== binding.kind) fail4();
     if (binding.kind === "structured") {
-      if (work.nativeSend.method !== "agentSession.send" || request.envelope?.sessionId !== binding.sessionId || instance.liveSessionId !== binding.sessionId || !text9(instance.sessionId) || request.envelope?.expectedRuntimeFence !== instance.fence || !Number.isSafeInteger(instance.fence) || instance.fence < 1 || !/^[0-9]{13}-[0-9a-f]{32}$/.test(request.envelope?.clientOperationId) || !/^[a-f0-9]{64}$/.test(request.envelope?.payloadFingerprint) || request.body?.kind !== "message" || request.body?.role !== "user" || !Array.isArray(request.body.blocks) || request.body.blocks.length !== 1 || request.body.blocks[0].type !== "text" || !text9(request.body.blocks[0].text, 3e4)) fail4();
-    } else if (work.nativeSend.method !== "terminal.send" || request.terminal !== binding.handle || instance.handle !== binding.handle || instance.paneKey !== binding.paneKey || !text9(instance.incarnationId) || request.agentPrompt !== true || request.enter !== true || !text9(request.text, 3e4) || !/^[0-9a-f-]{36}$/.test(work.nativeSend.envelope?.orchestrationRequestId)) fail4();
+      if (work.nativeSend.method !== "agentSession.send" || request.envelope?.sessionId !== binding.sessionId || instance.liveSessionId !== binding.sessionId || !text10(instance.sessionId) || request.envelope?.expectedRuntimeFence !== instance.fence || !Number.isSafeInteger(instance.fence) || instance.fence < 1 || !/^[0-9]{13}-[0-9a-f]{32}$/.test(request.envelope?.clientOperationId) || !/^[a-f0-9]{64}$/.test(request.envelope?.payloadFingerprint) || request.body?.kind !== "message" || request.body?.role !== "user" || !Array.isArray(request.body.blocks) || request.body.blocks.length !== 1 || request.body.blocks[0].type !== "text" || !text10(request.body.blocks[0].text, 3e4)) fail4();
+    } else if (work.nativeSend.method !== "terminal.send" || request.terminal !== binding.handle || instance.handle !== binding.handle || instance.paneKey !== binding.paneKey || !text10(instance.incarnationId) || request.agentPrompt !== true || request.enter !== true || !text10(request.text, 3e4) || !/^[0-9a-f-]{36}$/.test(work.nativeSend.envelope?.orchestrationRequestId)) fail4();
   }
   if (work.currentSupervisor) {
     const current = work.currentSupervisor;
-    if (!Number.isSafeInteger(current.epoch) || current.epoch < 1 || !text9(current.recoveryRequestId, 120)) fail4();
+    if (!Number.isSafeInteger(current.epoch) || current.epoch < 1 || !text10(current.recoveryRequestId, 120)) fail4();
     validateWork({ ...work, ...current, currentSupervisor: void 0, nativeSend: current.nativeSend });
   }
   return work;
@@ -623,7 +623,7 @@ async function prepareStorage({ path, directory, DatabaseSync, backup }) {
     }
     if (verified.digest !== original.digest || storageDigest(source) !== original.digest) throw Error("Storage changed during backup; reopen to create a fresh backup before migration");
     await syncFile(destination);
-    const manifest = { id: id2, createdAt: (/* @__PURE__ */ new Date()).toISOString(), sourceSchema: original.schema, format: "orca-team-store", sourceRevision: original.revision, pluginBuild: true ? "0.1.25" : "unbundled-development", sha256: hash2(await readFile(destination)), verified: true };
+    const manifest = { id: id2, createdAt: (/* @__PURE__ */ new Date()).toISOString(), sourceSchema: original.schema, format: "orca-team-store", sourceRevision: original.revision, pluginBuild: true ? "0.1.26" : "unbundled-development", sha256: hash2(await readFile(destination)), verified: true };
     const mf = await open(join(partial, "manifest.json"), "wx", 384);
     try {
       await mf.writeFile(JSON.stringify(manifest, null, 2));
@@ -1283,13 +1283,13 @@ async function syncProjectRoles(team, root) {
         throw error;
       }
     }
-    async function write(path, text9, before) {
-      if (text9 === before) return;
+    async function write(path, text10, before) {
+      if (text10 === before) return;
       const temp = `${path}.${randomUUID3()}.tmp`;
       try {
         const handle = await open2(temp, "wx", 384);
         try {
-          await handle.writeFile(text9, "utf8");
+          await handle.writeFile(text10, "utf8");
           await handle.sync();
         } finally {
           await handle.close();
@@ -1355,13 +1355,13 @@ var claudeBindingFile = (directory, paneKey) => join7(directory, "binding-" + cr
 var statuslineBinding = (provider, shown) => ({ ...provider, paneKey: `${shown.tabId}:${shown.leafId}`, handle: shown.handle, ptyId: shown.ptyId, incarnationId: shown.incarnationId });
 async function registerStatuslineBinding(directory, binding) {
   if (!directory) return;
-  const path = claudeBindingFile(directory, binding.paneKey), text9 = JSON.stringify(binding) + "\n";
+  const path = claudeBindingFile(directory, binding.paneKey), text10 = JSON.stringify(binding) + "\n";
   try {
-    if ((await readSmallFile(path)).text === text9) return;
+    if ((await readSmallFile(path)).text === text10) return;
   } catch {
   }
   await mkdir3(directory, { recursive: true, mode: 448 });
-  await atomicFile(path, text9);
+  await atomicFile(path, text10);
 }
 async function readSmallFile(path, limit = 65536) {
   const file = await open3(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -1375,12 +1375,12 @@ async function readSmallFile(path, limit = 65536) {
     await file.close();
   }
 }
-async function atomicFile(path, text9, mode = 384) {
+async function atomicFile(path, text10, mode = 384) {
   const temporary = path + "." + randomUUID4() + ".tmp";
   try {
     const file = await open3(temporary, "wx", mode);
     try {
-      await file.writeFile(text9);
+      await file.writeFile(text10);
       await file.sync();
     } finally {
       await file.close();
@@ -1416,8 +1416,8 @@ var HEAD_BYTES = 256 * 1024;
 var TAIL_BYTES = 512 * 1024;
 var count2 = (value) => Number.isSafeInteger(value) && value >= 0;
 var samePath2 = (a, b) => typeof a === "string" && typeof b === "string" && isAbsolute6(a) && isAbsolute6(b) && resolve2(a) === resolve2(b);
-function records(text9, partialStart = false) {
-  const lines = text9.split("\n");
+function records(text10, partialStart = false) {
+  const lines = text10.split("\n");
   if (partialStart) lines.shift();
   lines.pop();
   return lines.flatMap((line) => {
@@ -1532,12 +1532,12 @@ async function writeGuardIdentity(projectRoot2, entries) {
   await mkdir4(directory, { recursive: true, mode: 448 });
   const sessions = {};
   for (const { sessionId, roleFile, headHash } of entries) sessions[sessionId] = { roleFile, headHash };
-  const text9 = JSON.stringify({ schema: 1, sessions }, null, 2) + "\n";
+  const text10 = JSON.stringify({ schema: 1, sessions }, null, 2) + "\n";
   const path = join8(directory, "identity.json"), temporary = `${path}.${randomUUID5()}.tmp`;
   try {
     const handle = await open5(temporary, "wx", 384);
     try {
-      await handle.writeFile(text9, "utf8");
+      await handle.writeFile(text10, "utf8");
       await handle.sync();
     } finally {
       await handle.close();
@@ -1577,17 +1577,17 @@ function canonical(target, from, platform = process.platform) {
   full = full.split(sep5).join("/");
   return fold(platform) ? full.toLowerCase() : full;
 }
-var foldText = (text9) => text9.split("\\").join("/").toLowerCase();
+var foldText = (text10) => text10.split("\\").join("/").toLowerCase();
 function inStore(target, projectRoot2, platform = process.platform) {
   const store = canonical(STORE2, projectRoot2, platform), path = canonical(target, projectRoot2, platform);
   if (!path) return { inside: false, rel: "" };
   const inside = path === store || path.startsWith(`${store}/`);
   return { inside, rel: inside ? path.slice(store.length + 1) : "" };
 }
-function patchPaths(text9, projectRoot2, platform = process.platform) {
+function patchPaths(text10, projectRoot2, platform = process.platform) {
   const paths = [];
   let began = false, headers = 0;
-  for (const line of String(text9 ?? "").split(/\r?\n/)) {
+  for (const line of String(text10 ?? "").split(/\r?\n/)) {
     if (line === "*** Begin Patch") began = true;
     const header = /^\*\*\* (?:Update|Add|Delete) File: (.*)$/.exec(line);
     if (!header) continue;
@@ -2469,6 +2469,35 @@ async function readNativeRunEvidence(userData, { objective, owner, runId } = {})
   }
 }
 
+// src/work-activity.mjs
+var TASK_LABELS = Object.freeze({
+  pending: "Pending",
+  ready: "Ready",
+  dispatched: "Running",
+  completed: "Execution complete",
+  failed: "Failed",
+  blocked: "Blocked"
+});
+var text6 = (value, max = 240) => typeof value === "string" ? value.slice(0, max) : "";
+function taskSnapshotRows(tasks, runId) {
+  if (!Array.isArray(tasks)) throw Error("Native Task snapshot is unavailable.");
+  const ids = /* @__PURE__ */ new Set();
+  return tasks.map((task) => {
+    if (!task || task.run_id !== runId || typeof task.id !== "string" || !task.id || task.id.length > 256 || ids.has(task.id))
+      throw Error("Native Task snapshot does not match the confirmed Run.");
+    ids.add(task.id);
+    const dependencies = Array.isArray(task.deps) && task.deps.every((id2) => typeof id2 === "string" && id2.length > 0 && id2.length <= 256) ? [...new Set(task.deps)] : null;
+    return {
+      id: task.id,
+      status: Object.hasOwn(TASK_LABELS, task.status) ? task.status : "unknown",
+      title: text6(task.task_title || task.display_name) || task.id,
+      dependencies: dependencies?.slice(0, 20) ?? null,
+      ...dependencies?.length > 20 ? { dependencyCount: dependencies.length } : {},
+      ...typeof task.dispatch_id === "string" ? { dispatchId: text6(task.dispatch_id, 256) } : {}
+    };
+  });
+}
+
 // src/local/teamwork.mjs
 var canonical3 = (value) => value === null || typeof value !== "object" ? JSON.stringify(value ?? null) : Array.isArray(value) ? `[${value.map(canonical3).join(",")}]` : `{${Object.entries(value).filter(([, v]) => v !== void 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => `${JSON.stringify(k)}:${canonical3(v)}`).join(",")}}`;
 var sendFingerprint = (sessionId, body, delivery) => createHash10("sha256").update(canonical3({ method: "agentSession.send", sessionId, fields: { body, ...delivery ? { delivery } : {} } })).digest("hex");
@@ -2575,7 +2604,7 @@ function createWorkService({ store, rpc, userData, consent }) {
       if (!Array.isArray(result?.tasks) || result.tasks.some((task) => task.run_id !== run.id)) throw Error("Native Task snapshot does not match the confirmed Run.");
       const finalOwner = await readNativeRunEvidence(userData, { objective: work.nativeObjective, owner: verified.instance, runId: run.id });
       if (finalOwner.state !== "verified" || finalOwner.consumerGeneration !== run.consumerGeneration) throw Error("Native Run ownership changed during snapshot read; prior generation remains fenced.");
-      snapshot = { stale: false, observedAt: (/* @__PURE__ */ new Date()).toISOString(), tasks: result.tasks.map((task) => ({ id: task.id, status: task.status, title: task.task_title ?? task.display_name ?? "Task", ...task.dispatch_id ? { dispatchId: task.dispatch_id } : {} })) };
+      snapshot = { stale: false, observedAt: (/* @__PURE__ */ new Date()).toISOString(), runId: run.id, consumerGeneration: run.consumerGeneration, tasks: taskSnapshotRows(result.tasks, run.id) };
     }
     await verifyHost(work, verified.hostGeneration);
     return save(work, { input, processing, run, ...snapshot ? { snapshot } : {}, instance: verified.instance, status: work.status === "awaiting_acceptance" ? "awaiting_acceptance" : run.state === "verified" ? "active" : input.state === "not_sent" || input.state === "rejected" ? "needs_attention" : "awaiting_run", error: void 0 });
@@ -2936,19 +2965,19 @@ function preferenceIssue(preference, capabilities, { requireCore = false, requir
 }
 
 // src/local/capabilities.mjs
-var text6 = (value, limit = 120) => typeof value === "string" && value.trim() && value.length <= limit ? value : null;
+var text7 = (value, limit = 120) => typeof value === "string" && value.trim() && value.length <= limit ? value : null;
 var bounded = (value) => Array.isArray(value) ? value.slice(0, 256) : [];
 function models(value) {
   const seen = /* @__PURE__ */ new Set();
   return bounded(value).flatMap((row) => {
-    if (!text6(row?.id) || seen.has(row.id)) return [];
+    if (!text7(row?.id) || seen.has(row.id)) return [];
     seen.add(row.id);
-    return [{ id: row.id, label: text6(row.label) || row.id, isDefault: row.isDefault === true, efforts: bounded(row.efforts).flatMap((effort) => text6(effort?.value) ? [{ value: effort.value, label: text6(effort.label) || effort.value }] : []) }];
+    return [{ id: row.id, label: text7(row.label) || row.id, isDefault: row.isDefault === true, efforts: bounded(row.efforts).flatMap((effort) => text7(effort?.value) ? [{ value: effort.value, label: text7(effort.label) || effort.value }] : []) }];
   });
 }
 async function projectSession(read, scope, worktree) {
   const inventory = await read("terminal.list", { worktree, limit: 100, requireFreshPtyLiveness: true });
-  const terminals = bounded(inventory?.terminals).filter((row) => row.worktreeId === scope.workspaceId && row.executionHostId === scope.executionHostId && row.connected === true && row.orphaned !== true && text6(row.handle, 256) && text6(row.incarnationId, 256) && AGENTS.includes(row.agentIdentity));
+  const terminals = bounded(inventory?.terminals).filter((row) => row.worktreeId === scope.workspaceId && row.executionHostId === scope.executionHostId && row.connected === true && row.orphaned !== true && text7(row.handle, 256) && text7(row.incarnationId, 256) && AGENTS.includes(row.agentIdentity));
   let unverifiable = terminals.length > 4;
   for (const terminal of terminals.slice(0, 4)) {
     const running = (await read("terminal.agentStatus", { terminal: terminal.handle }))?.agentStatus;
@@ -2957,7 +2986,7 @@ async function projectSession(read, scope, worktree) {
   }
   const snapshot = await read("session.tabs.list", { worktree });
   if (snapshot?.worktree !== scope.workspaceId || !Array.isArray(snapshot.tabs)) return { status: "unknown" };
-  const chat = scope.executionHostId === "local" && bounded(snapshot.tabs).find((row) => row.type === "agent-session" && AGENTS.includes(row.agent) && text6(row.sessionId, 256));
+  const chat = scope.executionHostId === "local" && bounded(snapshot.tabs).find((row) => row.type === "agent-session" && AGENTS.includes(row.agent) && text7(row.sessionId, 256));
   if (chat) return { status: "ready", kind: "structured", agent: chat.agent };
   return { status: unverifiable || snapshot.agentSessionsUnverifiable || !Array.isArray(inventory?.terminals) || inventory.truncated ? "unknown" : "missing" };
 }
@@ -2968,7 +2997,7 @@ async function discoverCapabilities(rpc, scope) {
       return await rpc(method, params);
     } catch (error) {
       if (error.authority) throw error;
-      errors.set(method, /^[a-z_]+$/.test(error.message) ? error.message : text6(error.code) || "host_unavailable");
+      errors.set(method, /^[a-z_]+$/.test(error.message) ? error.message : text7(error.code) || "host_unavailable");
       return null;
     }
   };
@@ -2990,7 +3019,7 @@ async function discoverCapabilities(rpc, scope) {
   const detected = targetId && connection === "connected" ? await read("preflight.detectRemoteAgents", { connectionId: targetId }) : null;
   const session = connection === "connected" ? await projectSession(read, scope, worktree) : { status: "unknown" };
   let initialized = false;
-  const result = { workspaceKey: scope.workspaceKey, executionHostId: scope.executionHostId, observedAt: Date.now(), runtimeId: text6(status?.runtimeId, 256), connection, session, defaultAgent: AGENTS.includes(settings.defaultTuiAgent) ? settings.defaultTuiAgent : null, launchSupported: status?.capabilities?.includes("agent.launch.v2") === true && status?.capabilities?.includes("agent.launch.replay-required.v1") === true, agents: {} };
+  const result = { workspaceKey: scope.workspaceKey, executionHostId: scope.executionHostId, observedAt: Date.now(), runtimeId: text7(status?.runtimeId, 256), connection, session, defaultAgent: AGENTS.includes(settings.defaultTuiAgent) ? settings.defaultTuiAgent : null, launchSupported: status?.capabilities?.includes("agent.launch.v2") === true && status?.capabilities?.includes("agent.launch.replay-required.v1") === true, agents: {} };
   for (const agent of AGENTS) {
     errors.delete("agentSession.modelCatalog");
     let catalog = !targetId && connection === "connected" && session.status === "ready" ? await read("agentSession.modelCatalog", { agent, worktree }) : null;
@@ -3050,12 +3079,12 @@ function dispatchInstructions(work, team, protocol, attempts = []) {
   if (work.mode === "supervisor-session") packet.instructions = packet.instructions.split("Only the highest supervisor, when the overall objective is ready,")[0] + "The highest supervisor reports outcomes directly to the user in this session and continues with their next instruction. Do not publish team-delivery proposals, close this team coordination Run between user tasks, queue total objectives, or send the user to panel acceptance controls.";
   return "TEAM_DISPATCH_PROTOCOL\n" + JSON.stringify(packet);
 }
-function userMessage(work, instance, text9, status) {
+function userMessage(work, instance, text10, status) {
   if (work.binding.kind === "structured") {
-    const body = { kind: "message", role: "user", blocks: [{ type: "text", text: text9 }] }, sessionId = work.binding.sessionId, delivery = status?.capabilities?.includes("agent-session.queued-messages.v1") ? "queue-if-active" : void 0;
+    const body = { kind: "message", role: "user", blocks: [{ type: "text", text: text10 }] }, sessionId = work.binding.sessionId, delivery = status?.capabilities?.includes("agent-session.queued-messages.v1") ? "queue-if-active" : void 0;
     return { method: "agentSession.send", params: { envelope: { sessionId, clientOperationId: `${Date.now()}-${randomBytes2(16).toString("hex")}`, expectedRuntimeFence: instance.fence, payloadFingerprint: sendFingerprint(sessionId, body, delivery) }, body, ...delivery ? { delivery } : {} }, envelope: {} };
   }
-  return { method: "terminal.send", params: { terminal: work.binding.handle, text: text9, enter: true, agentPrompt: true, waitSubmitMs: 1e3, client: { id: "team-orchestrator", type: "desktop" } }, envelope: { orchestrationRequestId: randomUUID7() } };
+  return { method: "terminal.send", params: { terminal: work.binding.handle, text: text10, enter: true, agentPrompt: true, waitSubmitMs: 1e3, client: { id: "team-orchestrator", type: "desktop" } }, envelope: { orchestrationRequestId: randomUUID7() } };
 }
 function accepted(receipt, send, instance) {
   if (send.method === "agentSession.send") return receipt?.ok === true && receipt.value?.clientMessageId === send.params.envelope.clientOperationId && (receipt.value.queued ? send.params.delivery === "queue-if-active" && typeof receipt.value.queued.messageId === "string" && ["waiting", "dispatched"].includes(receipt.value.queued.state) : ["pending", "accepted"].includes(receipt.value.submission?.dispatchState));
@@ -3148,8 +3177,8 @@ function createDispatchService({ store, rpc, userData, consent, works, beforeAdm
       store.updateDispatch(attempt.id, attempt.version, { admission: "unadmitted", status: "unknown", permit: { state: "unknown" }, detail: "Native work appeared before the user-input permit. It is retained unadmitted; no permit or replacement was sent." });
       return;
     }
-    const text9 = "TEAM_DISPATCH_PERMIT\n" + JSON.stringify({ workId: work.id, attemptId: attempt.id, memberId: attempt.memberId, roleVersion: attempt.roleVersion, configVersion: attempt.configVersion, nativeTaskId: attempt.nativeTaskId, generation: attempt.generation, reviewToken: attempt.reviewToken, reviewProtocol: "team-review/v1", startParams: attempt.startParams, instruction: "Admission was committed. Execute this native worker-start once as your own supervisor identity. Never override from/devMode. Preserve reported request/Dispatch IDs; uncertain delivery is not permission for another worker." });
-    const nativeSend = userMessage(work, verified.instance, text9, verified.status);
+    const text10 = "TEAM_DISPATCH_PERMIT\n" + JSON.stringify({ workId: work.id, attemptId: attempt.id, memberId: attempt.memberId, roleVersion: attempt.roleVersion, configVersion: attempt.configVersion, nativeTaskId: attempt.nativeTaskId, generation: attempt.generation, reviewToken: attempt.reviewToken, reviewProtocol: "team-review/v1", startParams: attempt.startParams, instruction: "Admission was committed. Execute this native worker-start once as your own supervisor identity. Never override from/devMode. Preserve reported request/Dispatch IDs; uncertain delivery is not permission for another worker." });
+    const nativeSend = userMessage(work, verified.instance, text10, verified.status);
     await consent();
     store.assertAdmission(work.teamId, attempt.memberId);
     attempt = store.updateDispatch(attempt.id, attempt.version, { permit: { state: "sending", nativeSend } });
@@ -3347,8 +3376,8 @@ function createQuestionService({ store, rpc, userData, consent, works, notify })
         const thread = native.threads.find((t) => t.messageId === question.origin.messageId);
         if (!thread || thread.status !== "pending") throw Error("Original native question is closed, answered or unverified; this answer cannot resume it.");
       }
-      const text9 = "TEAM_USER_ANSWER\n" + JSON.stringify({ protocol: "team-questions/v1", workId, appQuestionId: id2, questionRevision: a.revision, answerId: a.id, body: a.body, origin: nativeOrigin, ...sourceReport ? { sourceReport } : {}, ...supersedesBlockedAnswers.length ? { supersedesBlockedAnswers } : {}, relay: question.relay, instruction: "This is a saved user answer. Process it once using answerId. " + (sourceReport ? "This is the highest Head decision based on the verified sourceReport completion. Do not call orchestration.reply or resume a native requester for this completion report. If supersedesBlockedAnswers is present, this explicit supplement replaces only those earlier unsent blocked answer IDs; do not acknowledge those old IDs. " : nativeOrigin ? "Reply to the original native question ONLY as its actual owning Run manager (orca orchestration reply --id MESSAGE --body ANSWER --run OWNING_RUN --json). For a lower manager, send the decision to that real manager; do not impersonate them. Preserve the origin chain. " : "This is the Head decision; no native requester reply is required. ") + "Then publish a Head-authored team-questions/v1 Task kind=answer-ack with appQuestionId, answerId, token and generation. Only when the user authorizes another execution after two failures, include nextNativeTaskId of that specific permitted next Task; a decision to accept expected negative QA does not authorize or require a new Task. An input receipt is not an acknowledgement." });
-      const nativeSend = userMessage(work, owner, text9);
+      const text10 = "TEAM_USER_ANSWER\n" + JSON.stringify({ protocol: "team-questions/v1", workId, appQuestionId: id2, questionRevision: a.revision, answerId: a.id, body: a.body, origin: nativeOrigin, ...sourceReport ? { sourceReport } : {}, ...supersedesBlockedAnswers.length ? { supersedesBlockedAnswers } : {}, relay: question.relay, instruction: "This is a saved user answer. Process it once using answerId. " + (sourceReport ? "This is the highest Head decision based on the verified sourceReport completion. Do not call orchestration.reply or resume a native requester for this completion report. If supersedesBlockedAnswers is present, this explicit supplement replaces only those earlier unsent blocked answer IDs; do not acknowledge those old IDs. " : nativeOrigin ? "Reply to the original native question ONLY as its actual owning Run manager (orca orchestration reply --id MESSAGE --body ANSWER --run OWNING_RUN --json). For a lower manager, send the decision to that real manager; do not impersonate them. Preserve the origin chain. " : "This is the Head decision; no native requester reply is required. ") + "Then publish a Head-authored team-questions/v1 Task kind=answer-ack with appQuestionId, answerId, token and generation. Only when the user authorizes another execution after two failures, include nextNativeTaskId of that specific permitted next Task; a decision to accept expected negative QA does not authorize or require a new Task. An input receipt is not an acknowledgement." });
+      const nativeSend = userMessage(work, owner, text10);
       if (!store.claimQuestionAnswer(workId, id2, answerId, nativeSend, supersedesBlockedAnswers)) return;
       sending = true;
       await works.verifyHost(workId, hostGeneration);
@@ -3383,8 +3412,8 @@ function createQuestionService({ store, rpc, userData, consent, works, notify })
       try {
         await consent();
         const current = await evidence(workId);
-        const text9 = "TEAM_FAILURE_SUMMARY_NEEDED\n" + JSON.stringify({ workId, taskKey: streak.taskKey, evidence: event.data.evidence, instruction: "Two consecutive proven execution attempts failed. This task is blocked; independent tasks may continue. If you are highest supervisor publish a native team-questions/v1 user-question Task; otherwise publish relay-question and ask your real parent manager to escalate it, preserving relay {workId,appQuestionId}. Include a Task with your causes, options, the exact two evidence IDs, and this blockingTaskKeys entry. Do not invent success or silently retry. The user decision must identify the intended next step." });
-        const nativeSend = userMessage(current.work, current.owner, text9);
+        const text10 = "TEAM_FAILURE_SUMMARY_NEEDED\n" + JSON.stringify({ workId, taskKey: streak.taskKey, evidence: event.data.evidence, instruction: "Two consecutive proven execution attempts failed. This task is blocked; independent tasks may continue. If you are highest supervisor publish a native team-questions/v1 user-question Task; otherwise publish relay-question and ask your real parent manager to escalate it, preserving relay {workId,appQuestionId}. Include a Task with your causes, options, the exact two evidence IDs, and this blockingTaskKeys entry. Do not invent success or silently retry. The user decision must identify the intended next step." });
+        const nativeSend = userMessage(current.work, current.owner, text10);
         if (!store.claimQuestionEvent(workId, id2, "sending", nativeSend)) continue;
         await works.verifyHost(workId, current.hostGeneration);
         const receipt = await rpc(nativeSend.method, nativeSend.params, nativeSend.envelope);
@@ -3564,8 +3593,8 @@ function createStaffingService({ store, rpc, userData, works, consent, notify })
         const verified = await works.verifyWork(target.id, true), work = current(target.id), protocol = store.readDispatchProtocol(work.id);
         if (!protocol || protocol.generation !== work.run.consumerGeneration) continue;
         const team = store.readTeamVersion(work.teamId, delta.configVersion), children = team.members.filter((m) => m.boss === delta.supervisorMemberId).map((m) => ({ memberId: m.id, name: m.name, agent: m.agent, model: m.model, effort: m.effort, roleVersion: m.roleVersion, ...team.configuration?.projectRoleFiles === 1 ? { roleFileInstruction: rolePointer(team, m) } : {}, role: { brief: m.brief, habits: m.habits, collaboration: m.collaboration } }));
-        const text9 = "TEAM_ROSTER_DELTA\n" + JSON.stringify({ protocol: "team-questions/v1", kind: "roster-delta", workId: work.id, teamWorkId: delta.workId, deltaId: delta.id, configVersion: delta.configVersion, supervisorMemberId: delta.supervisorMemberId, memberIds: delta.memberIds, children, token: protocol.token, generation: protocol.generation, instruction: "The user saved this configuration. Reread your persistent role file, tell participating direct children to reread theirs, and include each child roleFileInstruction verbatim in future native Task instructions when provided. Use registered direct children and this configVersion for future task-create admission. Prior Tasks retain their versions. Do not create sessions or bypass dependencies, write scopes, host checks or TEAM_DISPATCH_PERMIT. Confirm incorporation with native task-create --spec JSON --run your actual Run --json, protocol team-questions/v1, kind roster-ack, workId, token, generation, appQuestionId, deltaId and configVersion. Native input acceptance alone is not your acknowledgement." });
-        const nativeSend = userMessage(work, verified.instance, text9, verified.status);
+        const text10 = "TEAM_ROSTER_DELTA\n" + JSON.stringify({ protocol: "team-questions/v1", kind: "roster-delta", workId: work.id, teamWorkId: delta.workId, deltaId: delta.id, configVersion: delta.configVersion, supervisorMemberId: delta.supervisorMemberId, memberIds: delta.memberIds, children, token: protocol.token, generation: protocol.generation, instruction: "The user saved this configuration. Reread your persistent role file, tell participating direct children to reread theirs, and include each child roleFileInstruction verbatim in future native Task instructions when provided. Use registered direct children and this configVersion for future task-create admission. Prior Tasks retain their versions. Do not create sessions or bypass dependencies, write scopes, host checks or TEAM_DISPATCH_PERMIT. Confirm incorporation with native task-create --spec JSON --run your actual Run --json, protocol team-questions/v1, kind roster-ack, workId, token, generation, appQuestionId, deltaId and configVersion. Native input acceptance alone is not your acknowledgement." });
+        const nativeSend = userMessage(work, verified.instance, text10, verified.status);
         if (!store.claimRosterDelta(delta.id, { nativeSend, contextId: work.id, runId: work.run.id, generation: work.run.consumerGeneration, supervisorMemberId: work.supervisorMemberId })) continue;
         await works.verifyHost(work.id, verified.hostGeneration);
         await consent();
@@ -3791,9 +3820,9 @@ The plugin has saved your role and roster; do not claim to persist or change the
 }
 
 // src/local/native-launch.mjs
-var text7 = (value, limit = 2048) => typeof value === "string" && value.length > 0 && value.length <= limit;
+var text8 = (value, limit = 2048) => typeof value === "string" && value.length > 0 && value.length <= limit;
 function launchInput(input) {
-  if (!input || Object.keys(input).some((key) => !["teamId", "memberId", "requestId", "configVersion"].includes(key)) || !text7(input.teamId, 120) || !text7(input.memberId, 120) || !/^[a-zA-Z0-9-]{1,120}$/.test(input.requestId) || !Number.isInteger(input.configVersion)) throw Error("Invalid saved supervisor launch request.");
+  if (!input || Object.keys(input).some((key) => !["teamId", "memberId", "requestId", "configVersion"].includes(key)) || !text8(input.teamId, 120) || !text8(input.memberId, 120) || !/^[a-zA-Z0-9-]{1,120}$/.test(input.requestId) || !Number.isInteger(input.configVersion)) throw Error("Invalid saved supervisor launch request.");
   return input;
 }
 function nativeLaunchIntent(team, member, scope) {
@@ -3812,7 +3841,7 @@ function nativeLaunchIntent(team, member, scope) {
 }
 function launchReceipt(result, operation) {
   const outcome = result?.outcome, prompt = result?.prompt, mode = result?.receipt;
-  if (!text7(result?.worktreeId, 4096) || result.worktreeId !== operation.scope.workspaceId || !["terminal", "structured"].includes(outcome?.kind) || !text7(outcome.handle) || outcome.kind === "structured" && !text7(outcome.sessionId) || outcome.paneKey !== void 0 && !text7(outcome.paneKey) || outcome.tabId !== void 0 && !text7(outcome.tabId) || mode?.mode !== outcome.kind || !["terminal", "structured"].includes(mode.preferred) || !text7(mode.reason) || !text7(mode.detail) || prompt && (!["submit", "draft"].includes(prompt.delivery) || !["journaled", "handed-to-terminal", "not-delivered", "unconfirmed"].includes(prompt.outcome) || prompt.outcome === "journaled" && !text7(prompt.messageId))) throw Error("Native launch identity, scope or receipt is unverified. Inspect Orca before retrying.");
+  if (!text8(result?.worktreeId, 4096) || result.worktreeId !== operation.scope.workspaceId || !["terminal", "structured"].includes(outcome?.kind) || !text8(outcome.handle) || outcome.kind === "structured" && !text8(outcome.sessionId) || outcome.paneKey !== void 0 && !text8(outcome.paneKey) || outcome.tabId !== void 0 && !text8(outcome.tabId) || mode?.mode !== outcome.kind || !["terminal", "structured"].includes(mode.preferred) || !text8(mode.reason) || !text8(mode.detail) || prompt && (!["submit", "draft"].includes(prompt.delivery) || !["journaled", "handed-to-terminal", "not-delivered", "unconfirmed"].includes(prompt.outcome) || prompt.outcome === "journaled" && !text8(prompt.messageId))) throw Error("Native launch identity, scope or receipt is unverified. Inspect Orca before retrying.");
   return {
     status: "created",
     handle: outcome.handle,
@@ -3824,7 +3853,7 @@ function launchReceipt(result, operation) {
     prompt: prompt ? { delivery: prompt.delivery, outcome: prompt.outcome, ...prompt.messageId ? { messageId: prompt.messageId } : {} } : null,
     briefAccepted: ["journaled", "handed-to-terminal"].includes(prompt?.outcome),
     observation: { state: "unknown", detail: "Session created; provider start and login are not yet observed." },
-    ...text7(result.warning, 1500) ? { warning: result.warning } : {}
+    ...text8(result.warning, 1500) ? { warning: result.warning } : {}
   };
 }
 function publicOperation(operation) {
@@ -5770,8 +5799,8 @@ function organizationStore({ db, readPrivate, putPrivate, atomic, readSnapshot, 
 
 // src/local/staffing-store.mjs
 import { randomUUID as randomUUID12 } from "node:crypto";
-var text8 = (v, n) => typeof v === "string" && v.trim().length > 0 && v.length <= n;
-var id = (v) => text8(v, 120) && /^[a-zA-Z0-9-]+$/.test(v);
+var text9 = (v, n) => typeof v === "string" && v.trim().length > 0 && v.length <= n;
+var id = (v) => text9(v, 120) && /^[a-zA-Z0-9-]+$/.test(v);
 function staffingStore({ db, readPrivate, putPrivate, readWork, listRunWorks, readSnapshot, write, archive, atomic }) {
   const rows = (prefix) => db.prepare("SELECT json FROM receipts WHERE id LIKE ? ORDER BY rowid").all(prefix + "%").map((r) => JSON.parse(r.json));
   const rootWork = (id2) => {
@@ -5892,7 +5921,7 @@ function staffingStore({ db, readPrivate, putPrivate, readWork, listRunWorks, re
           if (prior.fingerprint !== fingerprint2) throw Error("Proposal identity conflicts.");
           return prior;
         }
-        if (s.kind !== "staffing-proposal" || !id(s.appQuestionId) || s.proposingManagerId !== context.supervisorMemberId || s.configVersion !== team.configVersion || s.roleVersion !== 1 || !text8(s.rationale, 8e3) || !Array.isArray(s.affectedTaskKeys) || s.affectedTaskKeys.some((v) => !id(v)) || !s.member || !team.members.some((m) => m.id === s.member.boss && ["ceo", "head", "lead"].includes(m.role))) throw Error("Staffing proposal configuration or manager is stale.");
+        if (s.kind !== "staffing-proposal" || !id(s.appQuestionId) || s.proposingManagerId !== context.supervisorMemberId || s.configVersion !== team.configVersion || s.roleVersion !== 1 || !text9(s.rationale, 8e3) || !Array.isArray(s.affectedTaskKeys) || s.affectedTaskKeys.some((v) => !id(v)) || !s.member || !team.members.some((m) => m.id === s.member.boss && ["ceo", "head", "lead"].includes(m.role))) throw Error("Staffing proposal configuration or manager is stale.");
         const proposal = { id: s.appQuestionId, workId: work.id, contextId: workId, teamId: team.id, proposingManagerId: context.supervisorMemberId, runId: context.run.id, generation: context.run.consumerGeneration, configVersion: s.configVersion, roleVersion: s.roleVersion, member: s.member, rationale: s.rationale, affectedTaskKeys: s.affectedTaskKeys, status: "pending", proof: intent, fingerprint: fingerprint2, createdAt: (/* @__PURE__ */ new Date()).toISOString() };
         putPrivate(key, proposal);
         return proposal;
@@ -5905,7 +5934,7 @@ function staffingStore({ db, readPrivate, putPrivate, readWork, listRunWorks, re
         return prior.result;
       }
       validateSessionDecision(work, readPrivate(`dispatch-protocol:${workId}`), s);
-      if (!work || work.parent || work.status === "completed" || s.kind !== "staffing-decision" || s.workId !== workId || s.generation !== work.run.consumerGeneration || s.userConfirmed !== true || !text8(s.userStatement, 8e3)) throw Error("Only the current highest supervisor records explicit user staffing decisions.");
+      if (!work || work.parent || work.status === "completed" || s.kind !== "staffing-decision" || s.workId !== workId || s.generation !== work.run.consumerGeneration || s.userConfirmed !== true || !text9(s.userStatement, 8e3)) throw Error("Only the current highest supervisor records explicit user staffing decisions.");
       const proposal = listStaffingProposals(workId).find((p) => p.id === s.proposalId);
       if (!proposal || proposal.proof.nativeTaskId !== s.proposalNativeTaskId) throw Error("Review the exact saved staffing proposal before deciding.");
       return api.saveStaffing({ requestId, workId, expectedRevision: readSnapshot().revision, configVersion: s.configVersion, proposalId: s.proposalId, decision: s.decision }, { sessionDecision: intent });
@@ -5945,9 +5974,9 @@ function staffingStore({ db, readPrivate, putPrivate, readWork, listRunWorks, re
         if (state.revision !== input.expectedRevision || team?.configVersion !== input.configVersion || effectiveTeamForWork(work.id)?.configVersion !== input.configVersion) throw Error("Team configuration changed; reload and review staffing again.");
         if (readPrivate(`next-goal:${team.id}`)) throw Error("Queued goal transition is reserved.");
         const source = proposal?.member ?? input.member, boss = team.members.find((m) => m.id === source?.boss);
-        if (!source || Object.keys(source).some((k) => !["name", "boss", "brief", "habits", "collaboration", "agent", "model", "effort"].includes(k)) || !text8(source.name, 120) || !text8(source.brief, 1500) || [source.habits, source.collaboration].some((v) => typeof v !== "string" || v.length > 1500) || !boss || !["ceo", "head", "lead"].includes(boss.role) || boss.level >= 3) throw Error("Choose a current direct manager and valid member role content.");
+        if (!source || Object.keys(source).some((k) => !["name", "boss", "brief", "habits", "collaboration", "agent", "model", "effort"].includes(k)) || !text9(source.name, 120) || !text9(source.brief, 1500) || [source.habits, source.collaboration].some((v) => typeof v !== "string" || v.length > 1500) || !boss || !["ceo", "head", "lead"].includes(boss.role) || boss.level >= 3) throw Error("Choose a current direct manager and valid member role content.");
         if (team.members.length >= 49) throw Error("The current team schema supports at most 49 members.");
-        if (!["claude", "codex"].includes(source.agent) || !text8(source.model, 120) || !text8(source.effort, 120) || source.model === "default" && source.effort !== "default") throw Error("Choose valid agent, model and effort preferences.");
+        if (!["claude", "codex"].includes(source.agent) || !text9(source.model, 120) || !text9(source.effort, 120) || source.model === "default" && source.effort !== "default") throw Error("Choose valid agent, model and effort preferences.");
         if (team.members.some((m) => m.name.toLowerCase() === source.name.toLowerCase())) throw Error("Member name already exists.");
         if (team.scope.workspaceKey !== work.scope.workspaceKey || team.scope.executionHostId !== work.scope.executionHostId) throw Error("TeamWork execution scope changed.");
         const member = { ...source, id: randomUUID12(), team: boss.team, role: boss.role === "ceo" ? "head" : boss.level === 1 && team.configuration.levels === 3 ? "lead" : "worker", level: boss.level + 1, roleVersion: 1, state: "unassigned", preferenceOverride: true };
@@ -6280,7 +6309,7 @@ async function openStore({ userData, projectRoot: projectRoot2, sqlite = () => i
     };
     const queuedTasks = (workId) => db.prepare("SELECT json FROM receipts WHERE id LIKE 'dispatch-queue:%' ORDER BY rowid").all().map((row) => JSON.parse(row.json)).filter((row) => row.workId === workId);
     const withdrawnIntents = (workId) => db.prepare("SELECT json FROM receipts WHERE id LIKE 'intent-withdrawal:%'").all().map((row) => JSON.parse(row.json)).filter((row) => row.workId === workId);
-    const dispatchProjection = (workId) => ({ withdrawnIntents: listRunWorks(workId).flatMap((w) => withdrawnIntents(w.id).map(({ originalSpec, replacementSpec, result, createProof, replacementProof, updateProof, ...row }) => row)), queuedTasks: listRunWorks(workId).flatMap((w) => queuedTasks(w.id)), dispatchProtocol: publicDispatchProtocol(readDispatchProtocol(workId), readCurrentWork(workId)?.status === "completed"), tasks: listTeamDispatches(workId).map(publicDispatch), nativeRuns: listRunWorks(workId).map((w) => ({ id: w.id, teamWorkId: w.teamWorkId ?? w.id, supervisorMemberId: w.supervisorMemberId, run: w.run, parent: w.parent, input: { state: w.input.state }, error: w.error, questions: questions.listQuestions(w.id).map((q) => ({ id: q.id, summary: q.summary, status: q.status, to: q.to, relay: q.relay })), dispatchProtocol: publicDispatchProtocol(readDispatchProtocol(w.id), w.status === "completed") })) });
+    const dispatchProjection = (workId) => ({ withdrawnIntents: listRunWorks(workId).flatMap((w) => withdrawnIntents(w.id).map(({ originalSpec, replacementSpec, result, createProof, replacementProof, updateProof, ...row }) => row)), queuedTasks: listRunWorks(workId).flatMap((w) => queuedTasks(w.id)), dispatchProtocol: publicDispatchProtocol(readDispatchProtocol(workId), readCurrentWork(workId)?.status === "completed"), tasks: listTeamDispatches(workId).map(publicDispatch), nativeRuns: listRunWorks(workId).map((w) => ({ id: w.id, teamWorkId: w.teamWorkId ?? w.id, supervisorMemberId: w.supervisorMemberId, run: w.run, ...w.parent ? { snapshot: w.snapshot } : {}, parent: w.parent, input: { state: w.input.state }, error: w.error, questions: questions.listQuestions(w.id).map((q) => ({ id: q.id, summary: q.summary, status: q.status, to: q.to, relay: q.relay })), dispatchProtocol: publicDispatchProtocol(readDispatchProtocol(w.id), w.status === "completed") })) });
     const atomicDispatch = (action) => {
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -6956,7 +6985,7 @@ function activate(orca) {
     initialising = true;
     ready = Promise.resolve().then(async () => {
       await orca.host.call("storage.get", { key: "team-definitions-v1" });
-      const report = await bootstrap({ version: "0.1.25", internalKey, consent: () => orca.host.call("storage.get", { key: "team-work-consent-v1" }) });
+      const report = await bootstrap({ version: "0.1.26", internalKey, consent: () => orca.host.call("storage.get", { key: "team-work-consent-v1" }) });
       orca.log(report.detail);
       if (report.ready) void executorFor(report).then((executor) => executor.resumeWork()).catch(() => orca.log("Team storage or pending work is unavailable; inspect the panel recovery details."));
       return report;

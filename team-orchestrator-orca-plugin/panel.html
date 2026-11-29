@@ -514,6 +514,29 @@ button.member-name:hover:not(:disabled) { color:var(--cyan); text-decoration:und
 .staffing-counts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
 
 button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(--surface); }
+
+.work-activity { border-top:1px solid var(--line); padding:12px; min-width:0; }
+.work-activity .subtle { margin:0; color:var(--dim); }
+.work-activity>p.subtle { margin:8px 0; }
+.work-activity .run-observation>p { margin:6px 0; }
+.work-activity summary { cursor:pointer; display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.work-activity summary::before { content:'▸'; }
+.work-activity[open]>summary::before { content:'▾'; }
+.activity-badge,.task-state { border:1px solid var(--line); border-radius:4px; padding:2px 6px; font-size:11px; }
+.activity-badge,.task-state[data-state="blocked"] { color:var(--yellow); border-color:var(--yellow); }
+.task-state[data-state="failed"] { color:var(--danger); }
+.observation-heading,.work-facts { display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; }
+.work-facts { justify-content:flex-start; font-size:11px; margin:10px 0; }
+.run-observation { margin-top:12px; min-width:0; }
+.observation-state { font-size:11px; color:var(--dim); }
+.observation-state.stale { color:var(--yellow); }
+.task-counts { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+.task-counts>span { background:var(--surface); border:1px solid var(--line); border-radius:4px; padding:6px; font-size:11px; }
+.observed-tasks { list-style:none; padding:0; margin:0; }
+.observed-tasks>li { border-top:1px solid var(--line); padding:8px 0; overflow-wrap:anywhere; }
+.observed-tasks p { margin:5px 0; font-size:11px; }
+.task-heading { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px; font-size:12px; }
+.work-observation { overflow-wrap:anywhere; }
 </style></head><body><div id="app" aria-busy="true"><p>Loading Team Orchestrator…</p></div><script>(() => {
   // src/capabilities.mjs
   var AGENTS = ["codex", "claude"];
@@ -677,7 +700,7 @@ button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(
       const { configuration, scope, ...roster2 } = team;
       validateState({ version: 1, teams: [roster2] });
       for (const member of team.members) {
-        if (member.preferenceOverride !== void 0 && typeof member.preferenceOverride !== "boolean" || !uuid(member.id) || memberIds.has(member.id) || !Number.isInteger(member.roleVersion) || member.roleVersion < 1 || [member.habits, member.collaboration].some((text) => typeof text !== "string" || text.length > 1500)) throw new Error("Saved role identity/version is invalid. It has been left untouched.");
+        if (member.preferenceOverride !== void 0 && typeof member.preferenceOverride !== "boolean" || !uuid(member.id) || memberIds.has(member.id) || !Number.isInteger(member.roleVersion) || member.roleVersion < 1 || [member.habits, member.collaboration].some((text2) => typeof text2 !== "string" || text2.length > 1500)) throw new Error("Saved role identity/version is invalid. It has been left untouched.");
         memberIds.add(member.id);
       }
       teamIds.add(team.id);
@@ -773,6 +796,101 @@ button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(
     return team.members.filter((member) => mode === "all" || !member.boss || member.role === "head");
   }
 
+  // src/work-activity.mjs
+  var TASK_LABELS = Object.freeze({
+    pending: "Pending",
+    ready: "Ready",
+    dispatched: "Running",
+    completed: "Execution complete",
+    failed: "Failed",
+    blocked: "Blocked"
+  });
+  var text = (value, max = 240) => typeof value === "string" ? value.slice(0, max) : "";
+  function verifiedChain(run, work, byId) {
+    const seen = /* @__PURE__ */ new Set();
+    for (let current = run; current && !seen.has(current.id); ) {
+      seen.add(current.id);
+      if (current.run?.state !== "verified") return false;
+      if (current.id === work.id) return work.run?.state === "verified" && current.run.id === work.run.id && current.run.consumerGeneration === work.run.consumerGeneration && !current.parent;
+      const parent = byId.get(current.parent?.workId);
+      if (!parent || parent.run?.id !== current.parent.runId || parent.run?.consumerGeneration !== current.parent.generation) return false;
+      current = parent;
+    }
+    return false;
+  }
+  function workActivity(works, teamId, now = Date.now()) {
+    return (works ?? []).filter((work) => work.teamId === teamId && work.status !== "completed").map((work) => {
+      const runs = work.nativeRuns?.length ? work.nativeRuns : [work];
+      const byId = new Map(runs.map((run) => [run.id, run]));
+      return {
+        id: work.id,
+        objective: work.mode === "supervisor-session" ? "" : text(work.objective, 800),
+        input: work.input?.state ?? "unknown",
+        processing: work.processing?.state ?? "unknown",
+        runs: runs.map((run) => {
+          const snapshot = run.id === work.id ? work.snapshot : run.snapshot;
+          const at = Date.parse(snapshot?.observedAt), age = now - at;
+          const current = byId.size === runs.length && verifiedChain(run, work, byId) && snapshot?.stale === false && snapshot.runId === run.run.id && snapshot.consumerGeneration === run.run.consumerGeneration && Number.isFinite(at) && age >= 0 && age <= 3e4;
+          const tasks = Array.isArray(snapshot?.tasks) ? snapshot.tasks : [];
+          return {
+            id: run.id,
+            supervisorMemberId: run.supervisorMemberId,
+            current,
+            observedAt: Number.isFinite(at) ? snapshot.observedAt : null,
+            detail: text(run.error || (run.run?.state !== "verified" ? run.run?.detail : ""), 800),
+            counts: Object.fromEntries(Object.keys(TASK_LABELS).map((status) => [status, tasks.filter((task) => task.status === status).length])),
+            // Show blocked/failed work first so a long completed list cannot hide it.
+            total: tasks.length,
+            tasks: [...tasks].sort((a, b) => (a.status === "blocked" ? 0 : a.status === "failed" ? 1 : 2) - (b.status === "blocked" ? 0 : b.status === "failed" ? 1 : 2)).slice(0, 50).map((task) => ({
+              id: text(task.id, 256),
+              title: text(task.title) || text(task.id, 256),
+              status: Object.hasOwn(TASK_LABELS, task.status) ? task.status : "unknown",
+              dependencies: Array.isArray(task.dependencies) ? task.dependencies.slice(0, 20).map((id) => text(id, 256)) : null,
+              dependencyCount: task.dependencyCount ?? task.dependencies?.length ?? 0
+            }))
+          };
+        })
+      };
+    });
+  }
+
+  // src/work-activity-view.mjs
+  var escape = (value) => String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var INPUT_LABELS = { not_sent: "Not sent", sending: "Unconfirmed", accepted: "Accepted", queued: "Queued", unknown: "Unknown", rejected: "Rejected" };
+  function taskView(task, current) {
+    const reason = task.dependencies?.length ? `Declared dependencies: ${task.dependencies.map(escape).join(", ")}${task.dependencyCount > task.dependencies.length ? ` (+${task.dependencyCount - task.dependencies.length} more)` : ""}` : "Blocking reason not reported. Check with the supervisor.";
+    return `<li data-native-task="${escape(task.id)}">
+    <div class="task-heading"><span class="task-state" data-state="${escape(task.status)}">${current ? "" : "Last observed: "}${escape(TASK_LABELS[task.status] || "Unknown")}</span><strong>${escape(task.title)}</strong></div>
+    ${task.status === "blocked" ? `<p>${reason}</p>` : ""}
+    <small class="subtle">${escape(task.id)}</small>
+  </li>`;
+  }
+  function runView(run, team) {
+    const manager = team.members.find((member) => member.id === run.supervisorMemberId);
+    return `<section class="run-observation" aria-label="${escape(manager?.name || "Supervisor")} task observation">
+    <div class="observation-heading"><strong>${escape(manager?.name || "Supervisor")}</strong><span class="observation-state ${run.current ? "recent" : "stale"}">${run.current ? "Recent observation" : run.observedAt ? "Stale observation" : "Unverified"}</span></div>
+    ${run.observedAt ? `<p class="subtle">Last observed <time datetime="${escape(run.observedAt)}">${escape(new Date(run.observedAt).toLocaleString())}</time></p>` : ""}
+    ${run.detail ? `<p class="subtle">${escape(run.detail)}</p>` : ""}
+    ${run.total ? `<div class="task-counts" aria-label="Observed task counts">${[["blocked", "Blocked"], ["dispatched", "Running"], ["ready", "Ready"], ["completed", "Execution complete"], ["failed", "Failed"]].map(([status, label2]) => `<span data-task-count="${status}"><strong>${run.counts[status]}</strong> ${label2}</span>`).join("")}</div>
+      <ul class="observed-tasks">${run.tasks.map((task) => taskView(task, run.current)).join("")}</ul>
+      ${run.total > run.tasks.length ? `<p class="subtle">Showing ${run.tasks.length} of ${run.total} observed tasks.</p>` : ""}` : "<p>No native tasks observed. This does not prove that all work is finished.</p>"}
+  </section>`;
+  }
+  function workActivityView(team, works, now = Date.now()) {
+    const activity = workActivity(works, team.id, now), runs = activity.flatMap((work) => work.runs);
+    const blocked = runs.filter((run) => run.current).reduce((sum, run) => sum + run.counts.blocked, 0);
+    const stale = runs.some((run) => !run.current);
+    return `<details class="work-activity" data-work-activity="${escape(team.id)}">
+    <summary>Work activity ${blocked ? `<span class="activity-badge">${blocked} blocked</span>` : ""}${stale ? '<span class="subtle">Observation needs refresh</span>' : ""}</summary>
+    <p class="subtle">Native task observations. Execution complete still needs the supervisor\u2019s review. Questions and decisions stay in the supervisor\u2019s session.</p>
+    ${!activity.length ? "<p>No tracked tasks yet.</p>" : activity.map((work) => `<section class="work-observation" aria-label="Work observation">
+      ${work.objective ? `<h3>${escape(work.objective)}</h3>` : ""}
+      <div class="work-facts"><span>Recorded supervisor input: <strong>${escape(INPUT_LABELS[work.input] || "Unknown")}</strong></span><span>Recorded processing: <strong>${work.processing === "observed" ? "Observed" : "Unknown"}</strong></span></div>
+      ${work.runs.map((run) => runView(run, team)).join("")}
+    </section>`).join("")}
+  </details>`;
+  }
+
   // src/panel.mjs
   var app = document.getElementById("app");
   var rawCall = createBridge(window.parent);
@@ -808,10 +926,10 @@ button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(
   var capabilityRetryTimer;
   var claudeContextStatus = null;
   var mutation = (params) => ({ ...params, expectedRevision: state.revision, requestId: crypto.randomUUID() });
-  var escape = (value) => String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var escape2 = (value) => String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var label = (role) => ({ ceo: "CEO", head: "Head", lead: "Lead", worker: "Worker" })[role];
-  function button(text, action, attrs = "", className = "") {
-    return `<button type="button" data-action="${action}" class="${className}" ${busy ? "disabled" : ""} ${attrs}>${text}</button>`;
+  function button(text2, action, attrs = "", className = "") {
+    return `<button type="button" data-action="${action}" class="${className}" ${busy ? "disabled" : ""} ${attrs}>${text2}</button>`;
   }
   function empty() {
     return `<section class="welcome"><h1>${workspace ? "No teams in this project" : "Select a project"}</h1><p>${workspace ? "Create and launch a team for this project." : "Select a project in Orca to view its teams."}</p>${button("Add team", "new", "", "primary small")}</section>`;
@@ -822,7 +940,7 @@ button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(
   }
   function statusCell(member) {
     const row = memberObservation(member);
-    return `<span class="member-status" data-state="${escape(row.state)}" title="${escape(row.detail || "Observed from the native session")}"><span class="status-dot" aria-hidden="true"></span>${STATUS_LABELS[row.state] || "Unknown"}</span>`;
+    return `<span class="member-status" data-state="${escape2(row.state)}" title="${escape2(row.detail || "Observed from the native session")}"><span class="status-dot" aria-hidden="true"></span>${STATUS_LABELS[row.state] || "Unknown"}</span>`;
   }
   function contextCell(member) {
     const usage = memberObservation(member).context;
@@ -830,13 +948,13 @@ button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(
     const measured = typeof usage.percent === "number" && Number.isFinite(usage.percent);
     const tokens = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(usage.used);
     const title = `${usage.used.toLocaleString("en")} tokens${usage.limit ? ` / ${usage.limit.toLocaleString("en")}` : " \xB7 Window size not reported"}${usage.estimated ? " \xB7 Estimated from the latest response input" : ""}${usage.capturedAt ? ` \xB7 Last reported ${new Date(usage.capturedAt).toLocaleString()}` : ""}`;
-    if (!measured) return `<span class="context-usage" title="${escape(title)}">${usage.estimated ? "\u2248" : ""}${escape(tokens)} tokens</span>`;
+    if (!measured) return `<span class="context-usage" title="${escape2(title)}">${usage.estimated ? "\u2248" : ""}${escape2(tokens)} tokens</span>`;
     const percent = Math.round(usage.percent), tone = percent < 50 ? "low" : percent < 80 ? "medium" : "high";
-    return `<span class="context-usage ${tone}" title="${escape(title)}"><span>${usage.estimated ? "\u2248" : ""}${percent}%</span><span class="context-track"><span style="width:${Math.min(100, Math.max(0, percent))}%"></span></span></span>`;
+    return `<span class="context-usage ${tone}" title="${escape2(title)}"><span>${usage.estimated ? "\u2248" : ""}${percent}%</span><span class="context-track"><span style="width:${Math.min(100, Math.max(0, percent))}%"></span></span></span>`;
   }
   function preferenceCell(member, field) {
     const row = memberObservation(member), reported = row[field], setting = row[field === "model" ? "sessionModel" : "sessionEffort"] ?? row[field === "model" ? "requestedModel" : "requestedEffort"];
-    return reported ? escape(reported) : `<span title="Configured value; the current CLI has not confirmed its effective ${field}">${escape(setting === "default" ? "Default" : setting || "\u2014")} <small class="subtle">set</small></span>`;
+    return reported ? escape2(reported) : `<span title="Configured value; the current CLI has not confirmed its effective ${field}">${escape2(setting === "default" ? "Default" : setting || "\u2014")} <small class="subtle">set</small></span>`;
   }
   function memberSessionRequest(team, member) {
     const observed = telemetry.members[member.id];
@@ -845,14 +963,14 @@ button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(
   }
   function memberSessionButton(team, member, content, className, attrs = "") {
     const requestId = memberSessionRequest(team, member);
-    return button(content, "open-member", `data-team="${escape(team.id)}" data-member="${escape(member.id)}" data-request="${escape(requestId || "")}" aria-label="Open ${escape(member.name)}\u2019s session" title="${requestId ? `Open ${escape(member.name)}\u2019s session` : "No saved session is available"}" ${requestId ? "" : "disabled"} ${attrs}`, className);
+    return button(content, "open-member", `data-team="${escape2(team.id)}" data-member="${escape2(member.id)}" data-request="${escape2(requestId || "")}" aria-label="Open ${escape2(member.name)}\u2019s session" title="${requestId ? `Open ${escape2(member.name)}\u2019s session` : "No saved session is available"}" ${requestId ? "" : "disabled"} ${attrs}`, className);
   }
   function tree(members, parent = null, compact = false, team = null) {
     const children = members.filter((member) => member.boss === parent);
     return `<ul class="org-tree ${parent === null ? "root" : ""}">${children.map((member) => {
       const shortName = compact ? member.role === "ceo" ? "CEO" : member.role === "head" && member.name === "Head" ? member.team : member.name.replace(/^Worker-(\d+(?:-\d+)*)$/, "W$1").replace(/^Lead-(\d+(?:-\d+)*)$/, "L$1") : member.name;
-      const content = `<span class="glyph" aria-hidden="true">${GLYPHS[member.role]}</span><span>${escape(shortName)}</span><small>${label(member.role)}</small>`;
-      const node = team ? memberSessionButton(team, member, content, `org-node ${escape(member.role)}`) : `<span class="org-node ${escape(member.role)}">${content}</span>`;
+      const content = `<span class="glyph" aria-hidden="true">${GLYPHS[member.role]}</span><span>${escape2(shortName)}</span><small>${label(member.role)}</small>`;
+      const node = team ? memberSessionButton(team, member, content, `org-node ${escape2(member.role)}`) : `<span class="org-node ${escape2(member.role)}">${content}</span>`;
       return `<li>${node}${members.some((child) => child.boss === member.id) ? tree(members, member.id, compact, team) : ""}</li>`;
     }).join("")}</ul>`;
   }
@@ -862,18 +980,18 @@ button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(
     const listed = models.find((row) => row.id === preference.model);
     const efforts = [.../* @__PURE__ */ new Set(["default", ...(listed?.efforts ?? []).map((row) => row.value)])];
     const issue = preferenceIssue(preference, caps, { requireFresh: false });
-    return `<td><select aria-label="${name} CLI" data-agent="${suffix}">${[["codex", "Codex"], ["claude", "Claude Code"]].map(([value, text]) => `<option value="${value}" ${preference.agent === value ? "selected" : ""}>${text}</option>`).join("")}</select></td>
-    <td><select aria-label="${name} model" data-model="${suffix}"><option value="default" ${preference.model === "default" ? "selected" : ""}>Default \xB7 Orca settings</option>${models.filter((row) => row.id !== "default").map((row) => `<option value="${escape(row.id)}" ${preference.model === row.id ? "selected" : ""}>${escape(row.label)}</option>`).join("")}${preference.model !== "default" && !listed ? `<option value="${escape(preference.model)}" selected disabled>Unavailable \xB7 ${escape(preference.model)}</option>` : ""}</select></td>
-    <td><select aria-label="${name} effort" data-effort="${suffix}" ${!listed ? "disabled" : ""}>${efforts.map((value) => `<option value="${escape(value)}" ${preference.effort === value ? "selected" : ""}>${escape(value === "default" ? "Default" : value)}</option>`).join("")}${!efforts.includes(preference.effort) ? `<option selected disabled value="${escape(preference.effort)}">Unavailable \xB7 ${escape(preference.effort)}</option>` : ""}</select>${issue ? `<small class="validation">${escape(issue)}</small>` : ""}</td>`;
+    return `<td><select aria-label="${name} CLI" data-agent="${suffix}">${[["codex", "Codex"], ["claude", "Claude Code"]].map(([value, text2]) => `<option value="${value}" ${preference.agent === value ? "selected" : ""}>${text2}</option>`).join("")}</select></td>
+    <td><select aria-label="${name} model" data-model="${suffix}"><option value="default" ${preference.model === "default" ? "selected" : ""}>Default \xB7 Orca settings</option>${models.filter((row) => row.id !== "default").map((row) => `<option value="${escape2(row.id)}" ${preference.model === row.id ? "selected" : ""}>${escape2(row.label)}</option>`).join("")}${preference.model !== "default" && !listed ? `<option value="${escape2(preference.model)}" selected disabled>Unavailable \xB7 ${escape2(preference.model)}</option>` : ""}</select></td>
+    <td><select aria-label="${name} effort" data-effort="${suffix}" ${!listed ? "disabled" : ""}>${efforts.map((value) => `<option value="${escape2(value)}" ${preference.effort === value ? "selected" : ""}>${escape2(value === "default" ? "Default" : value)}</option>`).join("")}${!efforts.includes(preference.effort) ? `<option selected disabled value="${escape2(preference.effort)}">Unavailable \xB7 ${escape2(preference.effort)}</option>` : ""}</select>${issue ? `<small class="validation">${escape2(issue)}</small>` : ""}</td>`;
   }
   function capabilityNotice(scope) {
     if (capabilitiesLoading) return '<p class="subtle" role="status">Loading models from Orca\u2026</p>';
     const caps = capabilityViews.get(scope?.workspaceKey);
     if (!caps) return '<p class="subtle">Model list unavailable. Default uses Orca settings.</p>';
     const preparation = sessionIssue(caps, { requireFresh: false });
-    if (preparation) return `<p class="subtle" role="status">${escape(preparation)}</p>`;
+    if (preparation) return `<p class="subtle" role="status">${escape2(preparation)}</p>`;
     const unavailable = [...new Set(form.agents.slice(0, form.levels))].filter((id) => caps.agents[id]?.catalogStatus !== "known" || !caps.agents[id]?.models.length);
-    return unavailable.length ? `<p class="subtle">${unavailable.map((id) => id === "claude" ? "Claude Code" : "Codex").join(", ")}: model list unavailable${caps.executionHostId !== "local" ? " for this remote host" : ""}. Default uses Orca settings.</p>` : `<p class="subtle">Models from Orca \xB7 ${escape(new Date(Math.min(...Object.values(caps.agents).map((agent) => agent.fetchedAt ?? caps.observedAt))).toLocaleTimeString())}</p>`;
+    return unavailable.length ? `<p class="subtle">${unavailable.map((id) => id === "claude" ? "Claude Code" : "Codex").join(", ")}: model list unavailable${caps.executionHostId !== "local" ? " for this remote host" : ""}. Default uses Orca settings.</p>` : `<p class="subtle">Models from Orca \xB7 ${escape2(new Date(Math.min(...Object.values(caps.agents).map((agent) => agent.fetchedAt ?? caps.observedAt))).toLocaleTimeString())}</p>`;
   }
   function configRows() {
     const count = form.levels;
@@ -889,23 +1007,23 @@ button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(
       const counts = ["ceo", "head", "lead", "worker"].map((role) => [role, plan.members.filter((member) => member.role === role).length]).filter(([, n]) => n);
       return `<p class="count">${plan.members.length} members \xB7 ${counts.map(([role, n]) => `${n} ${label(role).toLowerCase()}${n > 1 ? "s" : ""}`).join(", ")}</p><div class="tree-scroll">${tree(plan.members)}</div>`;
     } catch (error) {
-      return `<p class="validation">${escape(error.message)}</p>`;
+      return `<p class="validation">${escape2(error.message)}</p>`;
     }
   }
   function formView() {
     const namesIssue = leadNameIssue(form);
     return `<div class="flow"><h1>New team</h1><p class="steps">\u2460 Setup <span>\u2192</span> \u2461 Models <span>\u2192</span> \u2462 Preview <span>\u2192</span> Launch</p></div>
-    <section class="section"><h2><span>\u2460</span> Setup</h2><label class="field">Team name<input id="team-name" data-form="name" value="${escape(form.name)}" maxlength="64" autocomplete="off"></label><label class="field">Lead name<input id="lead-names" data-form="leadNames" value="${escape(form.leadNames)}" maxlength="350" autocomplete="off" placeholder="UI, Dev, Review" aria-describedby="lead-names-hint lead-names-validation" aria-invalid="${Boolean(namesIssue)}"></label><small id="lead-names-hint" class="subtle">Optional \xB7 Separate names with commas and match the Leads count.</small><small id="lead-names-validation" class="validation" role="status">${escape(namesIssue)}</small><label class="field">Function<textarea id="team-purpose" data-form="purpose" maxlength="500" rows="2" placeholder="What the team is for, in a sentence">${escape(form.purpose)}</textarea></label>
+    <section class="section"><h2><span>\u2460</span> Setup</h2><label class="field">Team name<input id="team-name" data-form="name" value="${escape2(form.name)}" maxlength="64" autocomplete="off"></label><label class="field">Lead name<input id="lead-names" data-form="leadNames" value="${escape2(form.leadNames)}" maxlength="350" autocomplete="off" placeholder="UI, Dev, Review" aria-describedby="lead-names-hint lead-names-validation" aria-invalid="${Boolean(namesIssue)}"></label><small id="lead-names-hint" class="subtle">Optional \xB7 Separate names with commas and match the Leads count.</small><small id="lead-names-validation" class="validation" role="status">${escape2(namesIssue)}</small><label class="field">Function<textarea id="team-purpose" data-form="purpose" maxlength="500" rows="2" placeholder="What the team is for, in a sentence">${escape2(form.purpose)}</textarea></label>
     <div class="staffing-counts"><label class="field">Leads<select aria-label="Leads" data-count="leadCount">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${form.leadCount === n ? "selected" : ""}>${n}</option>`).join("")}</select></label><label class="field">Workers per lead<select aria-label="Workers per lead" data-count="workersPerLead">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${form.workersPerLead === n ? "selected" : ""}>${n}</option>`).join("")}</select></label></div></section>
     <section class="section"><h2><span>\u2461</span> CLI, model and effort per level</h2><p class="subtle">Default inherits your agent configuration.</p><div class="table-scroll"><table class="models"><thead><tr><th>Level</th><th>CLI</th><th>Model</th><th>Effort</th></tr></thead><tbody>${configRows()}</tbody></table></div>${capabilityNotice(workspace)}${button("Refresh models", "refresh-capabilities", capabilitiesLoading || !workspace?.selectionToken ? "disabled" : "", "small")}</section>
     <section class="section"><h2><span>\u2462</span> Organisation preview</h2><div id="preview">${preview()}</div></section>
-    ${state.teams.some((t) => !t.launch) ? `<details><summary>Unstarted teams</summary>${state.teams.filter((t) => !t.launch).map((t) => button("Launch @" + escape(t.name), "launch-existing", `data-team="${state.teams.indexOf(t)}"`, "small")).join("")}</details>` : ""}${projectSummary()}${launchControls()}<div class="actions">${button("Launch team", "create", creationDisabled() ? "disabled" : "", "primary")}${button("Cancel", "roster", "", "secondary")}</div>`;
+    ${state.teams.some((t) => !t.launch) ? `<details><summary>Unstarted teams</summary>${state.teams.filter((t) => !t.launch).map((t) => button("Launch @" + escape2(t.name), "launch-existing", `data-team="${state.teams.indexOf(t)}"`, "small")).join("")}</details>` : ""}${projectSummary()}${launchControls()}<div class="actions">${button("Launch team", "create", creationDisabled() ? "disabled" : "", "primary")}${button("Cancel", "roster", "", "secondary")}</div>`;
   }
   function creationDisabled() {
     return busy || capabilitiesLoading || !loaded || !storageAvailable || !workspace?.selectionToken || Boolean(targetError) || Boolean(leadNameIssue(form)) || Boolean(sessionIssue(capabilityViews.get(workspace?.workspaceKey), { requireFresh: false }));
   }
   function projectSummary() {
-    return `<p class="subtle" aria-label="Current project">Project: ${escape(workspace?.displayName || "No project selected")}</p>${targetError ? `<p class="validation" role="alert">${escape(targetError)}</p>` : ""}`;
+    return `<p class="subtle" aria-label="Current project">Project: ${escape2(workspace?.displayName || "No project selected")}</p>${targetError ? `<p class="validation" role="alert">${escape2(targetError)}</p>` : ""}`;
   }
   function launchControls() {
     return `<p class="subtle">All members start with their saved roles. Give assignments in the highest supervisor\u2019s session.</p>`;
@@ -913,34 +1031,40 @@ button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(
   function roster() {
     const teams = workspace ? state.teams.filter((t) => t.launch && t.scope.workspaceKey === workspace.workspaceKey) : [];
     if (!teams.length) return empty();
-    return `<div class="section-heading"><h1>Team roster</h1><div class="team-heading-actions"><small>Updates every 5s</small>${button("Add team", "new", "", "small")}</div></div>${state.settings.chart ? `<section class="organisation">${teams.map((team) => `<div class="chart-heading">@${escape(team.name)}</div><div class="tree-scroll">${tree(team.members, null, true, team)}</div>`).join("")}</section>` : ""}<div class="team-cards ${state.settings.layout === "columns" ? "columns" : ""}">${teams.map((team) => `<section class="team-card"><header><h2>@${escape(team.name)}</h2><div class="team-heading-actions"><small>${team.members.length} members</small></div></header><div class="table-scroll"><table class="roster"><thead><tr><th>Name</th><th>Role</th><th>CLI</th><th>Status</th><th>Context</th><th>Model</th><th>Effort</th></tr></thead><tbody>${team.members.map((member) => `<tr data-member-row="${member.id}"><td>${memberSessionButton(team, member, `<span aria-hidden="true">${GLYPHS[member.role]}</span> ${escape(member.name)}`, "member-name")}</td><td>${label(member.role)}</td><td>${memberObservation(member).agent === "claude" ? "Claude" : "Codex"}</td><td data-live-status="${member.id}">${statusCell(member)}</td><td data-live-context="${member.id}">${contextCell(member)}</td><td data-live-model="${member.id}">${preferenceCell(member, "model")}</td><td data-live-effort="${member.id}">${preferenceCell(member, "effort")}</td></tr>`).join("")}</tbody></table></div></section>`).join("")}</div>`;
+    return `<div class="section-heading"><h1>Team roster</h1><div class="team-heading-actions"><small>Updates every 5s</small>${button("Add team", "new", "", "small")}</div></div>${state.settings.chart ? `<section class="organisation">${teams.map((team) => `<div class="chart-heading">@${escape2(team.name)}</div><div class="tree-scroll">${tree(team.members, null, true, team)}</div>`).join("")}</section>` : ""}<div class="team-cards ${state.settings.layout === "columns" ? "columns" : ""}">${teams.map((team) => `<section class="team-card"><header><h2>@${escape2(team.name)}</h2><div class="team-heading-actions"><small>${team.members.length} members</small></div></header><div class="table-scroll"><table class="roster"><thead><tr><th>Name</th><th>Role</th><th>CLI</th><th>Status</th><th>Context</th><th>Model</th><th>Effort</th></tr></thead><tbody>${team.members.map((member) => `<tr data-member-row="${member.id}"><td>${memberSessionButton(team, member, `<span aria-hidden="true">${GLYPHS[member.role]}</span> ${escape2(member.name)}`, "member-name")}</td><td>${label(member.role)}</td><td>${memberObservation(member).agent === "claude" ? "Claude" : "Codex"}</td><td data-live-status="${member.id}">${statusCell(member)}</td><td data-live-context="${member.id}">${contextCell(member)}</td><td data-live-model="${member.id}">${preferenceCell(member, "model")}</td><td data-live-effort="${member.id}">${preferenceCell(member, "effort")}</td></tr>`).join("")}</tbody></table></div>${workActivityView(team, state.works)}</section>`).join("")}</div>`;
   }
   function storageRecoveryView() {
-    return `<section aria-label="Storage recovery"><h1>Saved storage is unavailable</h1><p>Your saved teams could not be read. Existing data has not been reset.</p><p>Preserve the database together with its WAL, SHM and journal sidecars. Stop the plugin before copying recovery evidence. Use a compatible plugin for a newer schema. Restoring an older backup requires manual reconciliation of later native effects before starting work.</p>${button("Inspect recovery details", "storage-recovery", "", "small")}${storageRecovery ? `<dl><dt>Storage status</dt><dd>${escape(storageRecovery.status)}</dd><dt>Found / supported schema</dt><dd>${escape(storageRecovery.foundSchema ?? "Unreadable")} / ${escape(storageRecovery.supportedSchema)}</dd>${storageRecovery.location ? `<dt>Verified local recovery directory</dt><dd>${escape(storageRecovery.location)}</dd>` : ""}</dl><p>${escape(storageRecovery.guidance)}</p><h2>Migration backups</h2>${storageRecovery.backups.length ? storageRecovery.backups.map((b) => `<p>${escape(b.id)} \xB7 ${escape(b.status)} \xB7 ${escape(b.createdAt || "Incomplete")}</p>`).join("") : "<p>No verified migration backup is available.</p>"}` : ""}</section>`;
+    return `<section aria-label="Storage recovery"><h1>Saved storage is unavailable</h1><p>Your saved teams could not be read. Existing data has not been reset.</p><p>Preserve the database together with its WAL, SHM and journal sidecars. Stop the plugin before copying recovery evidence. Use a compatible plugin for a newer schema. Restoring an older backup requires manual reconciliation of later native effects before starting work.</p>${button("Inspect recovery details", "storage-recovery", "", "small")}${storageRecovery ? `<dl><dt>Storage status</dt><dd>${escape2(storageRecovery.status)}</dd><dt>Found / supported schema</dt><dd>${escape2(storageRecovery.foundSchema ?? "Unreadable")} / ${escape2(storageRecovery.supportedSchema)}</dd>${storageRecovery.location ? `<dt>Verified local recovery directory</dt><dd>${escape2(storageRecovery.location)}</dd>` : ""}</dl><p>${escape2(storageRecovery.guidance)}</p><h2>Migration backups</h2>${storageRecovery.backups.length ? storageRecovery.backups.map((b) => `<p>${escape2(b.id)} \xB7 ${escape2(b.status)} \xB7 ${escape2(b.createdAt || "Incomplete")}</p>`).join("") : "<p>No verified migration backup is available.</p>"}` : ""}</section>`;
   }
   function cleanupView() {
     const history = (state.works || []).filter((w) => w.status === "completed");
-    return `<section class="section" aria-label="Manual history cleanup"><h2>Manual history cleanup</h2><p>Select accepted work to preview summary and task-result cleanup. Identity, acceptance and replay evidence stay saved.</p>${history.map((w) => `<label class="check"><input type="checkbox" data-cleanup-work="${escape(w.id)}" ${cleanupSelection.has(w.id) ? "checked" : ""} ${w.historyPruned ? "disabled" : ""}> ${escape(w.objective)} \xB7 ${w.historyPruned ? "Previously cleaned" : "Accepted by you"}</label>`).join("")}${!history.length ? "<p>No accepted history yet.</p>" : ""}${button("Preview history cleanup", "preview-cleanup", !storageAvailable || !cleanupSelection.size ? "disabled" : "", "small")}${cleanupPreview ? `<section aria-label="Cleanup preview"><h3>Cleanup preview</h3><p>${cleanupPreview.eligibleWorkIds.length} eligible Work(s) \xB7 ${cleanupPreview.changes.length} records \xB7 ${cleanupPreview.snapshotCount} cached snapshots \xB7 ${cleanupPreview.logicalBytes} logical bytes inspected</p><p>${escape(cleanupPreview.notice)}</p>${cleanupPreview.retained.map((r) => `<p>Kept ${escape(r.workId)}: ${escape(r.reason)}</p>`).join("")}<details><summary>Exact affected records</summary>${cleanupPreview.changes.map((r) => `<p>${escape(r.recordId)}: ${r.fields.map(escape).join(", ")}</p>`).join("")}</details>${button("Clear previewed summaries and results", "apply-cleanup", !cleanupPreview.eligibleWorkIds.length ? "disabled" : "", "primary small")}${button("Cancel preview", "cancel-cleanup", "", "small")}</section>` : ""}</section>`;
+    return `<section class="section" aria-label="Manual history cleanup"><h2>Manual history cleanup</h2><p>Select accepted work to preview summary and task-result cleanup. Identity, acceptance and replay evidence stay saved.</p>${history.map((w) => `<label class="check"><input type="checkbox" data-cleanup-work="${escape2(w.id)}" ${cleanupSelection.has(w.id) ? "checked" : ""} ${w.historyPruned ? "disabled" : ""}> ${escape2(w.objective)} \xB7 ${w.historyPruned ? "Previously cleaned" : "Accepted by you"}</label>`).join("")}${!history.length ? "<p>No accepted history yet.</p>" : ""}${button("Preview history cleanup", "preview-cleanup", !storageAvailable || !cleanupSelection.size ? "disabled" : "", "small")}${cleanupPreview ? `<section aria-label="Cleanup preview"><h3>Cleanup preview</h3><p>${cleanupPreview.eligibleWorkIds.length} eligible Work(s) \xB7 ${cleanupPreview.changes.length} records \xB7 ${cleanupPreview.snapshotCount} cached snapshots \xB7 ${cleanupPreview.logicalBytes} logical bytes inspected</p><p>${escape2(cleanupPreview.notice)}</p>${cleanupPreview.retained.map((r) => `<p>Kept ${escape2(r.workId)}: ${escape2(r.reason)}</p>`).join("")}<details><summary>Exact affected records</summary>${cleanupPreview.changes.map((r) => `<p>${escape2(r.recordId)}: ${r.fields.map(escape2).join(", ")}</p>`).join("")}</details>${button("Clear previewed summaries and results", "apply-cleanup", !cleanupPreview.eligibleWorkIds.length ? "disabled" : "", "primary small")}${button("Cancel preview", "cancel-cleanup", "", "small")}</section>` : ""}</section>`;
   }
   function claudeContextView() {
     const status = claudeContextStatus;
-    return `<section class="section" aria-label="Claude context"><h2>Claude context</h2><p>${escape(status?.detail || "Checking Claude context connection\u2026")}</p>${status?.supported ? `${button(status.enabled ? "Disconnect Claude context" : "Connect Claude context", "claude-context-toggle", "", "small")}<p class="subtle">Applies to Claude user settings on this Mac. Disconnect restores the previous status line.</p>` : ""}</section>`;
+    return `<section class="section" aria-label="Claude context"><h2>Claude context</h2><p>${escape2(status?.detail || "Checking Claude context connection\u2026")}</p>${status?.supported ? `${button(status.enabled ? "Disconnect Claude context" : "Connect Claude context", "claude-context-toggle", "", "small")}<p class="subtle">Applies to Claude user settings on this Mac. Disconnect restores the previous status line.</p>` : ""}</section>`;
   }
   function settingsView() {
-    return `<h1>Settings</h1><section class="section" aria-label="Connection"><h2>Connection</h2><p>Connected to Orca</p>${button("Test connection", "test-connection", "", "small")}<details><summary>Technical details</summary><p>${escape(connection)}</p></details></section>${claudeContextView()}${cleanupView()}<section class="section"><h2>Roster display</h2><label class="check"><input type="checkbox" data-setting="chart" ${state.settings.chart ? "checked" : ""} ${busy || !loaded ? "disabled" : ""}> Show organisation tree</label><label class="field">Team cards<select data-setting="layout" ${busy || !loaded ? "disabled" : ""}><option value="stacked" ${state.settings.layout === "stacked" ? "selected" : ""}>Stacked</option><option value="columns" ${state.settings.layout === "columns" ? "selected" : ""}>Side by side when there is room</option></select></label></section><section class="section"><h2>Team launching</h2><p>Launch calls go to the bundled worker on your PC through the runtime adapter. Orca opens agent tabs on each team's saved project and execution host and passes each role brief as its startup prompt. The panel records actual created-tab receipts; it does not infer readiness or provider session IDs.</p><p>Default model and effort inherit agent configuration. New teams start all roster members. Tasks share the selected directory. Scope coordination does not isolate undeclared filesystem writes.</p></section>`;
+    return `<h1>Settings</h1><section class="section" aria-label="Connection"><h2>Connection</h2><p>Connected to Orca</p>${button("Test connection", "test-connection", "", "small")}<details><summary>Technical details</summary><p>${escape2(connection)}</p></details></section>${claudeContextView()}${cleanupView()}<section class="section"><h2>Roster display</h2><label class="check"><input type="checkbox" data-setting="chart" ${state.settings.chart ? "checked" : ""} ${busy || !loaded ? "disabled" : ""}> Show organisation tree</label><label class="field">Team cards<select data-setting="layout" ${busy || !loaded ? "disabled" : ""}><option value="stacked" ${state.settings.layout === "stacked" ? "selected" : ""}>Stacked</option><option value="columns" ${state.settings.layout === "columns" ? "selected" : ""}>Side by side when there is room</option></select></label></section><section class="section"><h2>Team launching</h2><p>Launch calls go to the bundled worker on your PC through the runtime adapter. Orca opens agent tabs on each team's saved project and execution host and passes each role brief as its startup prompt. The panel records actual created-tab receipts; it does not infer readiness or provider session IDs.</p><p>Default model and effort inherit agent configuration. New teams start all roster members. Tasks share the selected directory. Scope coordination does not isolate undeclared filesystem writes.</p></section>`;
   }
   function unavailableView() {
-    return `<section class="unavailable" aria-label="Plugin unavailable"><div role="alert"><h1>Plugin unavailable</h1><p>${connectionReady ? "Your saved teams could not be loaded." : "Team Orchestrator could not connect to Orca."}</p></div><div class="actions">${button("Retry", "retry-plugin", "", "primary small")}${button(showFailureDetails ? "Hide details" : "Details", "failure-details", `aria-expanded="${showFailureDetails}" aria-controls="failure-details"`, "secondary small")}</div>${showFailureDetails ? `<div id="failure-details" class="failure-details"><p>${escape(problem || connection)}</p>${connectionReady ? storageRecoveryView() : "<p>In Orca\u2019s command menu, run <strong>Team Orchestrator: Initialise local adapter</strong>, then retry.</p>"}</div>` : ""}</section>`;
+    return `<section class="unavailable" aria-label="Plugin unavailable"><div role="alert"><h1>Plugin unavailable</h1><p>${connectionReady ? "Your saved teams could not be loaded." : "Team Orchestrator could not connect to Orca."}</p></div><div class="actions">${button("Retry", "retry-plugin", "", "primary small")}${button(showFailureDetails ? "Hide details" : "Details", "failure-details", `aria-expanded="${showFailureDetails}" aria-controls="failure-details"`, "secondary small")}</div>${showFailureDetails ? `<div id="failure-details" class="failure-details"><p>${escape2(problem || connection)}</p>${connectionReady ? storageRecoveryView() : "<p>In Orca\u2019s command menu, run <strong>Team Orchestrator: Initialise local adapter</strong>, then retry.</p>"}</div>` : ""}</section>`;
   }
   function render() {
+    const expandedActivity = new Set([...app.querySelectorAll("details[data-work-activity][open]")].map((node) => node.dataset.workActivity));
+    const focusedActivity = document.activeElement?.matches("details[data-work-activity] > summary") ? document.activeElement.parentElement.dataset.workActivity : null;
     app.setAttribute("aria-busy", String(busy));
     const usable = connectionReady && loaded && storageAvailable;
-    app.innerHTML = `<header class="app-header"><div class="brand"><span aria-hidden="true">\u25C6</span> Team Orchestrator<small>v${escape("0.1.25")}</small></div>${usable ? `<nav aria-label="Team Orchestrator">${[["roster", "Roster"], ["new", "New team"], ["settings", "Settings"]].map(([id, text]) => button(text, id, `aria-current="${view === id ? "page" : "false"}"`, view === id ? "active" : "")).join("")}</nav>` : ""}</header><main>${!usable ? loading ? '<p class="loading" role="status">Connecting to Orca\u2026</p>' : unavailableView() : `
-    ${problem ? `<div class="notice error" role="alert">${escape(problem)} ${canRetry ? button("Retry storage", "retry", busy ? "disabled" : "", "small") : ""}</div>` : ""}
-    ${message ? `<p class="notice success" role="status">${escape(message)}</p>` : ""}
+    app.innerHTML = `<header class="app-header"><div class="brand"><span aria-hidden="true">\u25C6</span> Team Orchestrator<small>v${escape2("0.1.26")}</small></div>${usable ? `<nav aria-label="Team Orchestrator">${[["roster", "Roster"], ["new", "New team"], ["settings", "Settings"]].map(([id, text2]) => button(text2, id, `aria-current="${view === id ? "page" : "false"}"`, view === id ? "active" : "")).join("")}</nav>` : ""}</header><main>${!usable ? loading ? '<p class="loading" role="status">Connecting to Orca\u2026</p>' : unavailableView() : `
+    ${problem ? `<div class="notice error" role="alert">${escape2(problem)} ${canRetry ? button("Retry storage", "retry", busy ? "disabled" : "", "small") : ""}</div>` : ""}
+    ${message ? `<p class="notice success" role="status">${escape2(message)}</p>` : ""}
     ${view === "new" ? formView() : view === "settings" ? settingsView() : roster()}`}
     </main>${usable ? "<footer>Orca \xB7 Agent teams</footer>" : ""}`;
     if (busy) for (const control of app.querySelectorAll("button,input,select,textarea")) control.disabled = true;
+    for (const node of app.querySelectorAll("details[data-work-activity]")) {
+      node.open = expandedActivity.has(node.dataset.workActivity);
+      if (node.dataset.workActivity === focusedActivity) node.querySelector("summary").focus({ preventScroll: true });
+    }
   }
   function updatePreview() {
     const node = document.getElementById("preview");
@@ -1365,6 +1489,7 @@ button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(
     }
   }
   setInterval(() => {
+    if (!busy && view === "roster" && document.visibilityState !== "hidden") render();
     void refreshRoster();
     void refreshNewTeamContext();
   }, 5e3);
