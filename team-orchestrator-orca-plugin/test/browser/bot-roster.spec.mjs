@@ -24,7 +24,7 @@ for(const remoteHead of [false,true]) test('selected '+(remoteHead?'paired':'loc
   expect(team.launch).toBeUndefined();
   await page.reload();
   await ui.locator('tr[data-member-row]').first().getByRole('button',{name:'Open Head’s session'}).click();
-  for(const seat of [0,1]) {
+  for(const seat of team.members.keys()) {
     await ui.locator('tr[data-member-row]').nth(seat).getByRole('button',{name:'Check mail'}).click();
     await expect(ui.locator('tr[data-member-row]').nth(seat)).toContainText('accepted by direct manager');
   }

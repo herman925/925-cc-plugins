@@ -1,12 +1,64 @@
 // src/local/stock-bot-panel.mjs
 import { createHash as createHash14, randomUUID as randomUUID11 } from "node:crypto";
-import { isAbsolute as isAbsolute7 } from "node:path";
+import { isAbsolute as isAbsolute7, join as join6 } from "node:path";
+import { lstat as lstat2 } from "node:fs/promises";
+
+// src/local/bot-activity.mjs
+var questionId = /^msg_[A-Za-z0-9_-]{1,160}$/;
+function answerFor(messages, request) {
+  const answers = messages.filter((message) => {
+    if (message.thread_id !== request.id || !questionId.test(message.id)) return false;
+    try {
+      const payload = JSON.parse(message.payload);
+      return payload?.requestId === request.id && Boolean(payload.botAnswer);
+    } catch {
+      return false;
+    }
+  });
+  return answers.length === 1 ? answers[0] : null;
+}
+
+// src/local/stock-bot-mail.mjs
+async function stockBotMail(team, member, readInbox) {
+  const inboxes = /* @__PURE__ */ new Map();
+  async function inbox(seat) {
+    if (!inboxes.has(seat.id)) inboxes.set(seat.id, readInbox(seat.bot));
+    return inboxes.get(seat.id);
+  }
+  const rows = [], issues = [];
+  for (const child of team.members.filter((row) => row.boss && (row.id === member.id || row.boss === member.id))) {
+    const boss = team.members.find((row) => row.id === child.boss);
+    if (!child.bot || !boss?.bot || child.bot.route === "client" || boss.bot.route === "client") {
+      issues.push("The direct edge to " + child.name + " has no pair of inspectable bot chats.");
+      continue;
+    }
+    const prefix = "TEAM/" + team.id + "/" + team.configVersion + "/" + child.id + "/";
+    try {
+      const [received, managerMail] = await Promise.all([inbox(child), inbox(boss)]);
+      for (const request of received.filter((row) => row.type === "question" && row.subject?.startsWith(prefix + "assign/")).slice(0, 16)) {
+        const result = answerFor(managerMail, request);
+        let state = "Assignment in selected inbox; pickup unknown";
+        if (result) state = "Linked result in manager inbox; review unverified";
+        if (result && child.bot.hostId === boss.bot.hostId && request.from_handle === "orca_session_id:" + boss.bot.chatId && result.from_handle === "orca_session_id:" + child.bot.chatId) {
+          const reviews = managerMail.filter((row) => row.type === "question" && row.from_handle === "orca_session_id:" + child.bot.chatId && row.subject === prefix + "review/" + request.id);
+          const review = reviews.length === 1 && answerFor(received, reviews[0]);
+          const words = review?.body?.trim().split(/\s+/, 2);
+          if (review?.from_handle === "orca_session_id:" + boss.bot.chatId && words?.[1] === result.id && ["ACCEPT", "REWORK"].includes(words[0])) state = "Manager replied " + words[0] + "; native outcome unverified";
+        }
+        rows.push({ id: request.id, state, resultId: result?.id ?? null });
+      }
+    } catch (error) {
+      issues.push(child.name + " \xB7 " + error.message);
+    }
+  }
+  return { rows, detail: ["Latest 100 messages per chat. Stock CLI observations do not attest owner acceptance.", ...issues].join(" ") };
+}
 
 // src/bot-members.mjs
 var identifier = (value) => typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(value);
 var label = (value) => typeof value === "string" && value.trim() && value.length <= 200 && !/[\u0000-\u001f]/.test(value);
 function validateBot(bot) {
-  if (!bot || !["local", "server", "client"].includes(bot.route) || !identifier(bot.hostId) || !identifier(bot.botId) || !label(bot.name) || !label(bot.hostName) || bot.route !== "client" && !identifier(bot.chatId) || bot.route === "client" && bot.chatId !== null || bot.home !== void 0 && typeof bot.home !== "boolean" || bot.route !== "server" && (bot.environmentId !== void 0 || bot.pairingRevision !== void 0) || bot.route === "server" && (!identifier(bot.environmentId) || !Number.isSafeInteger(bot.pairingRevision)) || Object.keys(bot).some((key) => !["route", "hostId", "botId", "name", "hostName", "chatId", "home", "environmentId", "pairingRevision"].includes(key))) {
+  if (!bot || !["local", "server", "client"].includes(bot.route) || !identifier(bot.hostId) || !identifier(bot.botId) || !label(bot.name) || !label(bot.hostName) || bot.route !== "client" && !identifier(bot.chatId) || bot.route === "client" && bot.chatId !== null || bot.home !== void 0 && typeof bot.home !== "boolean" || bot.route !== "server" && (bot.environmentId !== void 0 || bot.pairingRevision !== void 0) || bot.route === "server" && (!identifier(bot.environmentId) || (!Number.isSafeInteger(bot.pairingRevision) || bot.pairingRevision < 0)) || Object.keys(bot).some((key) => !["route", "hostId", "botId", "name", "hostName", "chatId", "home", "environmentId", "pairingRevision"].includes(key))) {
     throw Error("Select an existing bot and conversation on a verified Orca host.");
   }
   return bot;
@@ -1729,6 +1781,7 @@ function validateState(value) {
   if (value.settings && typeof value.settings.chart === "boolean" && ["stacked", "columns"].includes(value.settings.layout)) validated.settings = { chart: value.settings.chart, layout: value.settings.layout };
   return validated;
 }
+var emptyTeamState = () => ({ format: "orca-team-store", version: 2, revision: 0, teams: [], settings: { ...SETTINGS } });
 function validatePersistentState(value) {
   if (!value || value.format !== "orca-team-store" || value.version !== 2 || !Number.isInteger(value.revision) || value.revision < 0 || !Array.isArray(value.teams) || value.teams.length > 100) throw new Error("Saved team data has an unsupported format. It has been left untouched.");
   const teamIds = /* @__PURE__ */ new Set(), memberIds = /* @__PURE__ */ new Set();
@@ -3053,7 +3106,10 @@ async function openStore({ userData, projectRoot: projectRoot2, sqlite = () => i
           for (const [id2, bot] of Object.entries(input.changes)) {
             const member = team.members.find((row) => row.id === id2);
             if (!member) fail3("Unknown roster seat.");
-            if (member.bot && bot && botKey(member.bot) === botKey(bot)) continue;
+            if (member.bot && bot && botKey(member.bot) === botKey(bot)) {
+              member.bot = validateBot(bot);
+              continue;
+            }
             if (this.readMemberOperation(id2) || this.readMemberDispatch(id2)) fail3("This seat has a managed session. Its identity is reserved.");
             if (bot) member.bot = validateBot(bot);
             else delete member.bot;
@@ -3063,6 +3119,21 @@ async function openStore({ userData, projectRoot: projectRoot2, sqlite = () => i
           delete team.configuration.bots;
           team.configVersion++;
           archive(team);
+        });
+      },
+      botEvidence({ teamId, memberId, configVersion }, observed) {
+        return atomicDispatch(() => {
+          const team = readSnapshot().teams.find((row) => row.id === teamId);
+          if (team?.configVersion !== configVersion || !team.members.some((row) => row.id === memberId && row.bot)) fail3("The saved seat changed. Reopen the roster.");
+          const key = "bot-mail:" + teamId + ":" + configVersion + ":" + memberId;
+          const previous = readPrivate(key) ?? [];
+          if (!observed) return previous;
+          const now = (/* @__PURE__ */ new Date()).toISOString();
+          const fresh = observed.map((row) => ({ ...row, observedAt: now }));
+          const ids = new Set(fresh.map((row) => row.id));
+          const merged = [...fresh, ...previous.filter((row) => !ids.has(row.id))].slice(0, 100);
+          putPrivate(key, merged);
+          return merged;
         });
       },
       recordBotRole(teamId, memberId, version, role, previousState) {
@@ -3746,7 +3817,7 @@ function stockBotPanel({ host, cli, profile, openStore: openStore2 = openTeamSto
   }
   return async ({ op, params = {}, nonce } = {}) => {
     if (typeof profile !== "string" || !isAbsolute7(profile)) throw Error("The stock Orca worker did not supply its active profile.");
-    if (op === "ping") return { nonce, ready: true, platform: process.platform, workerPid: process.pid, stockRoster: true, detail: "Public Orca roster and native CLI" };
+    if (op === "ping") return { ...typeof nonce === "string" ? { nonce } : {}, ready: true, platform: process.platform, workerPid: process.pid, stockRoster: true, detail: "Public Orca roster and native CLI" };
     const { scope, root, focus } = await focused();
     const authority2 = async () => {
       if ((await host.call("workspace.readContext"))?.workspaceId !== focus) throw Error("The active workspace changed. Reopen the roster.");
@@ -3764,6 +3835,14 @@ function stockBotPanel({ host, cli, profile, openStore: openStore2 = openTeamSto
       return discovered;
     }
     if (op === "capabilities") return { workspaceKey: scope.workspaceKey, executionHostId: "local", connection: "connected", observedAt: Date.now(), agents: {}, session: { status: "missing" } };
+    if ((op === "load" || op === "rosterStatus") && !stores.has(root)) {
+      try {
+        await lstat2(join6(root, ".orca", "team-orchestrator", "team.sqlite"));
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        return { value: emptyTeamState(), telemetry: { members: {}, observedAt: null } };
+      }
+    }
     if (!stores.has(root)) stores.set(root, openStore2({ userData: profile, projectRoot: root }).catch((error) => {
       stores.delete(root);
       throw error;
@@ -3775,6 +3854,7 @@ function stockBotPanel({ host, cli, profile, openStore: openStore2 = openTeamSto
       return { value: store.updateSettings(params) };
     }
     if (op === "createTeam" || op === "updateBotRoster") {
+      if (op === "updateBotRoster" && !store.readSnapshot().teams.some((row) => row.id === params.teamId && row.scope.workspaceKey === scope.workspaceKey)) throw Error("Open the workspace that owns this roster.");
       const replay = store.replay(op, params);
       let snapshot = replay;
       if (!snapshot) {
@@ -3799,11 +3879,14 @@ function stockBotPanel({ host, cli, profile, openStore: openStore2 = openTeamSto
     if (member.bot.route === "client" && !member.boss) throw Error("A listening-client pairing cannot select an owner-facing Head chat. Open the team on the Head\u2019s host or choose a pinned chat.");
     if (op === "botActivity") {
       if (member.bot.route === "client") throw Error("Only the listening client can inspect the receiving mailbox.");
-      const selector = member.bot.route === "local" ? "local" : member.bot.environmentId;
-      const { messages } = await cli(["orchestration", "inbox", "--terminal", "orca_session_id:" + member.bot.chatId, "--limit", "100", "--full", "--environment", selector]);
-      const prefix = "TEAM/" + team.id + "/" + team.configVersion + "/";
-      const rows = messages.filter((row) => row.to_handle === "orca_session_id:" + member.bot.chatId && row.subject?.startsWith(prefix)).map((row) => ({ id: row.id, state: "Mail observed; result and review unverified" }));
-      return { rows, detail: "Native inbox for this conversation. The stock CLI does not attest bot outcomes or manager acceptance." };
+      return stockBotMail(team, member, async (bot) => {
+        if (!current.bots.some((row) => botKey(row.bot) === botKey(bot) && !row.paused)) throw Error("The selected bot or pairing is unavailable.");
+        const address = "orca_session_id:" + bot.chatId;
+        const selector = bot.route === "local" ? "local" : bot.environmentId;
+        const { messages } = await cli(["orchestration", "inbox", "--terminal", address, "--limit", "100", "--full", "--environment", selector]);
+        if (bot.route === "server" && !(await environments()).some((row) => row.id === bot.environmentId && row.pairingRevision === bot.pairingRevision)) throw Error("The pairing changed during the mailbox read.");
+        return messages.filter((row) => row.to_handle === address);
+      });
     }
     return { status: "owner-handoff", brief: botRoleBrief(team, member, current.localHostId, {}, true), head: !member.boss, destination: binding.bot.hostName + " / " + binding.bot.name + " / " + binding.chatName, chatId: binding.bot.chatId };
   };
@@ -3815,7 +3898,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // src/local/bootstrap.mjs
 import { readFile as readFile4, realpath as realpath7 } from "node:fs/promises";
-import { join as join7 } from "node:path";
+import { join as join8 } from "node:path";
 import { createHash as createHash15 } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -3910,7 +3993,7 @@ async function connectInspector(url, timeoutMs = 4e3) {
 
 // src/local/host-compatibility.mjs
 import { realpath as realpath6, stat as stat3 } from "node:fs/promises";
-import { join as join6, relative as relative6, isAbsolute as isAbsolute8, sep as sep6 } from "node:path";
+import { join as join7, relative as relative6, isAbsolute as isAbsolute8, sep as sep6 } from "node:path";
 var REQUIRED_HOST_CAPABILITIES = Object.freeze([
   "orchestration.contract.v1",
   "agent.launch.v2",
@@ -3948,7 +4031,7 @@ async function inspectEvidenceSchemas(userData) {
   if (!isAbsolute8(userData || "")) reject("profile_missing", "Orca did not supply an absolute profile directory.");
   const profile = await realpath6(userData), { DatabaseSync } = await import("node:sqlite"), results = [];
   for (const spec of DATABASES) {
-    const requested = join6(profile, spec.file);
+    const requested = join7(profile, spec.file);
     let path;
     try {
       await stat3(requested);
@@ -4052,7 +4135,7 @@ async function bootstrap({ platform = process.platform, parentPid = process.ppid
     if (!Number.isInteger(parentPid) || parentPid < 2 || parentPid === process.pid) throw failure("invalid_parent_pid", "Invalid Orca parent process.");
     let binary;
     try {
-      const path = platform === "darwin" && executable.includes(".app/Contents/") ? join7(executable.slice(0, executable.indexOf(".app/Contents/") + ".app/Contents/".length), "Frameworks/Electron Framework.framework/Electron Framework") : executable;
+      const path = platform === "darwin" && executable.includes(".app/Contents/") ? join8(executable.slice(0, executable.indexOf(".app/Contents/") + ".app/Contents/".length), "Frameworks/Electron Framework.framework/Electron Framework") : executable;
       binary = await readFile4(await realpath7(path));
     } catch {
       throw failure("fuse_file_missing", "Cannot locate/read the Electron fuse binary in this application package. No injection attempted.");
@@ -4107,7 +4190,7 @@ async function bootstrap({ platform = process.platform, parentPid = process.ppid
 // src/local/cli.mjs
 import { execFile as execFile2 } from "node:child_process";
 import { access } from "node:fs/promises";
-import { dirname, join as join8 } from "node:path";
+import { dirname, join as join9 } from "node:path";
 import { promisify as promisify2 } from "node:util";
 var execute2 = promisify2(execFile2);
 function cliEnvironment(paths, base = process.env, platform = process.platform) {
@@ -4120,7 +4203,7 @@ function cliEnvironment(paths, base = process.env, platform = process.platform) 
 }
 async function locateCli(entry = process.argv[1], executable = process.execPath, paths) {
   if (entry) {
-    const candidate = join8(dirname(entry), "..", "cli", "index.js");
+    const candidate = join9(dirname(entry), "..", "cli", "index.js");
     try {
       await access(candidate);
     } catch {
@@ -4157,7 +4240,7 @@ function createCliRunner(command) {
 }
 
 // src/local/roster-status.mjs
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 
 // src/local/terminal-context.mjs
 import { open as open5 } from "node:fs/promises";
@@ -4168,12 +4251,12 @@ import { isAbsolute as isAbsolute10, resolve as resolve2 } from "node:path";
 import { createHash as createHash16, randomUUID as randomUUID12 } from "node:crypto";
 import { constants } from "node:fs";
 import { open as open4, mkdir as mkdir4, rename as rename3, unlink as unlink2 } from "node:fs/promises";
-import { isAbsolute as isAbsolute9, join as join9, resolve } from "node:path";
+import { isAbsolute as isAbsolute9, join as join10, resolve } from "node:path";
 var count = (value) => Number.isSafeInteger(value) && value >= 0;
 var samePath = (a, b) => typeof a === "string" && typeof b === "string" && isAbsolute9(a) && isAbsolute9(b) && resolve(a) === resolve(b);
-var claudeContextDirectory = (userData) => userData && join9(userData, "plugins-data", "herman925.team-orchestrator", "claude-context");
-var claudeContextFile = (directory, { sessionId, path, paneKey }) => join9(directory, createHash16("sha256").update(JSON.stringify([sessionId, path, paneKey])).digest("hex") + ".json");
-var claudeBindingFile = (directory, paneKey) => join9(directory, "binding-" + createHash16("sha256").update(paneKey).digest("hex") + ".json");
+var claudeContextDirectory = (userData) => userData && join10(userData, "plugins-data", "herman925.team-orchestrator", "claude-context");
+var claudeContextFile = (directory, { sessionId, path, paneKey }) => join10(directory, createHash16("sha256").update(JSON.stringify([sessionId, path, paneKey])).digest("hex") + ".json");
+var claudeBindingFile = (directory, paneKey) => join10(directory, "binding-" + createHash16("sha256").update(paneKey).digest("hex") + ".json");
 var statuslineBinding = (provider, shown) => ({ ...provider, paneKey: `${shown.tabId}:${shown.leafId}`, handle: shown.handle, ptyId: shown.ptyId, incarnationId: shown.incarnationId });
 async function registerStatuslineBinding(directory, binding) {
   if (!directory) return;
@@ -4338,7 +4421,7 @@ function createTerminalContextReader() {
 // src/local/guard-identity.mjs
 import { createHash as createHash17, randomUUID as randomUUID13 } from "node:crypto";
 import { mkdir as mkdir5, open as open6, rename as rename4, stat as stat4, unlink as unlink3 } from "node:fs/promises";
-import { join as join10 } from "node:path";
+import { join as join11 } from "node:path";
 var STORE = ".orca/team-orchestrator";
 var storeRolePath = (team, member) => roleFilePath(team, member).replace(/^\.orca\/team-orchestrator\//, "");
 function identityEntry(team, member, sessionId) {
@@ -4346,16 +4429,16 @@ function identityEntry(team, member, sessionId) {
 }
 async function writeGuardIdentity(projectRoot2, entries) {
   try {
-    await stat4(join10(projectRoot2, STORE, "team.sqlite"));
+    await stat4(join11(projectRoot2, STORE, "team.sqlite"));
   } catch {
     return { written: false, reason: "This project has no team store yet, so no guard identity was written." };
   }
-  const directory = join10(projectRoot2, STORE, "guard");
+  const directory = join11(projectRoot2, STORE, "guard");
   await mkdir5(directory, { recursive: true, mode: 448 });
   const sessions = {};
   for (const { sessionId, roleFile, headHash } of entries) sessions[sessionId] = { roleFile, headHash };
   const text9 = JSON.stringify({ schema: 1, sessions }, null, 2) + "\n";
-  const path = join10(directory, "identity.json"), temporary = `${path}.${randomUUID13()}.tmp`;
+  const path = join11(directory, "identity.json"), temporary = `${path}.${randomUUID13()}.tmp`;
   try {
     const handle = await open6(temporary, "wx", 384);
     try {
@@ -4377,7 +4460,7 @@ async function writeGuardIdentity(projectRoot2, entries) {
 import { readFileSync } from "node:fs";
 import { stat as stat5 } from "node:fs/promises";
 import { createHash as createHash18 } from "node:crypto";
-import { dirname as dirname2, join as join11, resolve as resolve3, sep as sep7 } from "node:path";
+import { dirname as dirname2, join as join12, resolve as resolve3, sep as sep7 } from "node:path";
 import { fileURLToPath as fileURLToPath2, pathToFileURL } from "node:url";
 var ROLE_MARKER2 = "<!-- END OF GENERATED ROLE. Personal notes below this line are preserved. -->";
 var STORE2 = ".orca/team-orchestrator";
@@ -4504,10 +4587,10 @@ function decide(payload, { readIdentity, projectRoot: projectRoot2, platform = p
   return pass;
 }
 async function guardFilesPresent(pluginRoot = dirname2(fileURLToPath2(import.meta.url)), platform = process.platform) {
-  const wrapper = join11(pluginRoot, platform === "win32" ? "guard.cmd" : "guard.sh");
+  const wrapper = join12(pluginRoot, platform === "win32" ? "guard.cmd" : "guard.sh");
   try {
     await stat5(wrapper);
-    await stat5(join11(pluginRoot, "guard.mjs"));
+    await stat5(join12(pluginRoot, "guard.mjs"));
     return { present: true, wrapper };
   } catch {
     return { present: false, wrapper };
@@ -4522,7 +4605,7 @@ async function main() {
   } catch {
   }
   const root = process.argv[2] || process.cwd();
-  const readIdentity = () => JSON.parse(readFileSync(join11(root, STORE2, IDENTITY), "utf8"));
+  const readIdentity = () => JSON.parse(readFileSync(join12(root, STORE2, IDENTITY), "utf8"));
   const answer = decide(payload, { readIdentity, projectRoot: root });
   if (answer.decision === "block") process.stdout.write(JSON.stringify(answer));
 }
@@ -4566,7 +4649,7 @@ function createRosterStatusService({ store, rpc, consent, userData, claudeContex
   let inFlight;
   const terminalContext = createTerminalContextReader();
   async function presence(root) {
-    const files = await guardFilesPresent(join12(root, STORE, "guard")).catch(() => ({ present: false }));
+    const files = await guardFilesPresent(join13(root, STORE, "guard")).catch(() => ({ present: false }));
     return files.present ? { installed: true } : { installed: false, reason: "The team store guard is not installed, so a member cannot change its own notes." };
   }
   async function read() {
@@ -4709,7 +4792,7 @@ function requiredDispatchDepth(members) {
 
 // src/local/claude-statusline-settings.mjs
 import { mkdir as mkdir6, readFile as readFile5, open as open7, unlink as unlink4 } from "node:fs/promises";
-import { join as join13, isAbsolute as isAbsolute11 } from "node:path";
+import { join as join14, isAbsolute as isAbsolute11 } from "node:path";
 import { homedir } from "node:os";
 var quote2 = (value) => "'" + value.replaceAll("'", "'\\''") + "'";
 async function optional(path) {
@@ -4721,8 +4804,8 @@ async function optional(path) {
   }
 }
 var object = (value) => value && typeof value === "object" && !Array.isArray(value);
-function createClaudeStatuslineSettings({ userData, helperPath, configDir = process.env.CLAUDE_CONFIG_DIR || join13(homedir(), ".claude"), executable = process.execPath, electron = Boolean(process.versions.electron), platform = process.platform, consent }) {
-  const directory = claudeContextDirectory(userData), root = join13(configDir, "team-orchestrator-orca"), settingsPath = join13(configDir, "settings.json"), configPath = join13(root, "bridge.json"), installedHelper = join13(root, "statusline.cjs");
+function createClaudeStatuslineSettings({ userData, helperPath, configDir = process.env.CLAUDE_CONFIG_DIR || join14(homedir(), ".claude"), executable = process.execPath, electron = Boolean(process.versions.electron), platform = process.platform, consent }) {
+  const directory = claudeContextDirectory(userData), root = join14(configDir, "team-orchestrator-orca"), settingsPath = join14(configDir, "settings.json"), configPath = join14(root, "bridge.json"), installedHelper = join14(root, "statusline.cjs");
   const installedCommand = (electron ? "ELECTRON_RUN_AS_NODE=1 " : "") + quote2(executable) + " " + quote2(installedHelper) + " " + quote2(configPath);
   const supported = platform === "darwin" && isAbsolute11(userData || "") && isAbsolute11(helperPath || "");
   const read = async () => {
@@ -4744,7 +4827,7 @@ function createClaudeStatuslineSettings({ userData, helperPath, configDir = proc
     if (!supported) throw Error("Claude context setup is unavailable on this host.");
     if (typeof enabled !== "boolean") throw Error("Choose whether to connect Claude context.");
     await mkdir6(root, { recursive: true, mode: 448 });
-    const lockPath = join13(root, "configuration.lock");
+    const lockPath = join14(root, "configuration.lock");
     let lock;
     try {
       lock = await open7(lockPath, "wx", 384);
@@ -5969,11 +6052,11 @@ function createHierarchyService({ store, userData, works }) {
 
 // src/local/wake-evidence.mjs
 import { realpath as realpath8 } from "node:fs/promises";
-import { join as join14, relative as relative7, isAbsolute as isAbsolute12, sep as sep8 } from "node:path";
+import { join as join15, relative as relative7, isAbsolute as isAbsolute12, sep as sep8 } from "node:path";
 async function resumedOwner(userData, operation, oldFence) {
   let db;
   try {
-    const root = await realpath8(userData), path = await realpath8(join14(root, "agent-session-journal.db")), rel = relative7(root, path);
+    const root = await realpath8(userData), path = await realpath8(join15(root, "agent-session-journal.db")), rel = relative7(root, path);
     if (rel === ".." || rel.startsWith(`..${sep8}`) || isAbsolute12(rel)) return null;
     const { DatabaseSync } = await import("node:sqlite");
     db = new DatabaseSync(path, { readOnly: true });
@@ -6044,12 +6127,12 @@ async function verifyIdleReplacement({ store, rpc, userData, works, operation, r
 
 // src/local/recovery.mjs
 import { realpath as realpath10 } from "node:fs/promises";
-import { join as join16, relative as relative9, isAbsolute as isAbsolute14, sep as sep10 } from "node:path";
+import { join as join17, relative as relative9, isAbsolute as isAbsolute14, sep as sep10 } from "node:path";
 
 // src/local/native-launch-ledger.mjs
 import { createHash as createHash22 } from "node:crypto";
 import { realpath as realpath9 } from "node:fs/promises";
-import { join as join15, relative as relative8, isAbsolute as isAbsolute13, sep as sep9 } from "node:path";
+import { join as join16, relative as relative8, isAbsolute as isAbsolute13, sep as sep9 } from "node:path";
 var LAUNCH_LEDGER_ABSENT = "Original native launch ledger row is absent; no launch was retried.";
 var canonical7 = (value) => value === null || typeof value !== "object" ? JSON.stringify(value ?? null) : Array.isArray(value) ? `[${value.map(canonical7).join(",")}]` : `{${Object.entries(value).filter(([, entry]) => entry !== void 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, entry]) => `${JSON.stringify(key)}:${canonical7(entry)}`).join(",")}}`;
 function nativeLaunchFingerprint(input) {
@@ -6059,7 +6142,7 @@ async function readNativeLaunchLedger(userData, request) {
   let db;
   try {
     if (!isAbsolute13(userData || "")) throw Error();
-    const profile = await realpath9(userData), file = await realpath9(join15(profile, "agent-session-journal.db"));
+    const profile = await realpath9(userData), file = await realpath9(join16(profile, "agent-session-journal.db"));
     const rel = relative8(profile, file);
     if (rel === ".." || rel.startsWith(`..${sep9}`) || isAbsolute13(rel)) throw Error();
     const { DatabaseSync } = await import("node:sqlite");
@@ -6088,7 +6171,7 @@ async function readSessionDeath(userData, sessionId, ownerFence, scope) {
   let db;
   try {
     if (!Number.isSafeInteger(ownerFence) || ownerFence < 1 || !isAbsolute14(userData || "")) return null;
-    const profile = await realpath10(userData), path = await realpath10(join16(profile, "agent-session-journal.db")), rel = relative9(profile, path);
+    const profile = await realpath10(userData), path = await realpath10(join17(profile, "agent-session-journal.db")), rel = relative9(profile, path);
     if (rel === ".." || rel.startsWith(`..${sep10}`) || isAbsolute14(rel)) return null;
     const { DatabaseSync } = await import("node:sqlite");
     db = new DatabaseSync(path, { readOnly: true });
@@ -6515,11 +6598,11 @@ Member ${op.memberId}; original operation ${op.requestId}; TeamWork ${work?.id ?
 
 // src/local/native-stop.mjs
 import { realpath as realpath11 } from "node:fs/promises";
-import { join as join17, relative as relative10, isAbsolute as isAbsolute15, sep as sep11 } from "node:path";
+import { join as join18, relative as relative10, isAbsolute as isAbsolute15, sep as sep11 } from "node:path";
 async function readStopReceipt(userData, row) {
   let db;
   try {
-    const root = await realpath11(userData), file = await realpath11(join17(root, "orchestration.db")), rel = relative10(root, file);
+    const root = await realpath11(userData), file = await realpath11(join18(root, "orchestration.db")), rel = relative10(root, file);
     if (rel === ".." || rel.startsWith(`..${sep11}`) || isAbsolute15(rel)) return null;
     const { DatabaseSync } = await import("node:sqlite");
     db = new DatabaseSync(file, { readOnly: true });
@@ -6758,8 +6841,14 @@ function createLifecycleService({ store, rpc, userData, consent, works, notify }
 }
 
 // src/local/bot-mail-proof.mjs
-async function verifyBotMail(userData, { requestId, answerId, environmentId, asker, receiver, localAsker, body }) {
+async function verifyBotMail(userData, { requestId, answerId, environmentId, asker, receiver, localAsker, body, managed }) {
   return withOrchestrationSnapshot(userData, { version: 52, pathError: "Orca mailbox path is unverified.", schemaError: "This Orca mailbox schema cannot verify paired bot replies." }, (db) => {
+    if (managed) {
+      const rows = db.prepare(`SELECT a.id, a.body FROM messages q JOIN messages a ON a.reply_to=q.id
+        WHERE q.id=? AND q.type='question' AND q.from_handle=? AND q.to_handle=?
+        AND a.from_handle=q.to_handle AND a.to_handle=q.from_handle LIMIT 2`).all(requestId, asker, receiver);
+      return rows.length === 1 ? rows[0] : null;
+    }
     if (localAsker) {
       const row2 = db.prepare(`SELECT m.body FROM peer_questions_out q
         JOIN peer_mail_conversations c ON c.conversation_id=q.conversation_id AND c.peer_fingerprint=q.peer_fingerprint
@@ -6889,6 +6978,25 @@ function createExecutor(host, cli, { store, openStore: openStore2, internalKey, 
       polling = false;
     }
   }
+  async function managedMailAddresses(team) {
+    const addresses = {};
+    const bindings = team.members.filter((row) => !row.bot).map((row) => store.readMemberOperation(row.id)).filter((binding) => binding?.status === "created" && store.isActiveOperation(binding));
+    if (!bindings.length) return addresses;
+    const status = await rpc("status.get");
+    for (const binding of bindings) {
+      if (binding.runtimeId !== status?.runtimeId || binding.scope?.workspaceKey !== team.scope.workspaceKey) continue;
+      if (binding.kind === "structured") {
+        const address = (await rpc("orchestration.sessionAddress", { sessionId: binding.sessionId }))?.orcaSessionId;
+        if (!address?.startsWith("orca_session_id:")) continue;
+        const location = (await rpc("orchestration.partyLocation", { address }))?.location;
+        if (location?.kind === "chat" && location.sessionId === binding.sessionId && location.worktreeId === binding.scope.workspaceId) addresses[binding.memberId] = address;
+      } else {
+        const terminal = (await rpc("terminal.show", { terminal: binding.handle }))?.terminal;
+        if (terminal?.handle === binding.handle && terminal.connected && terminal.worktreeId === binding.scope.workspaceId && terminal.executionHostId === binding.scope.executionHostId && terminal.agentIdentity === binding.nativeRequest.agent && terminal.tabId + ":" + terminal.leafId === binding.paneKey && matchesTerminalObservation(terminal, binding.observation)) addresses[binding.memberId] = binding.handle;
+      }
+    }
+    return addresses;
+  }
   const selections = /* @__PURE__ */ new Map();
   let botCatalog;
   function requireKnownBots(bots) {
@@ -6967,6 +7075,7 @@ function createExecutor(host, cli, { store, openStore: openStore2, internalKey, 
       if (workspaceId) await selectProject(workspaceId);
       if (op !== "context") await ensureStore();
       if (op?.startsWith("_")) {
+        if (op === "_botEvidence") return store.botEvidence(params.seat, params.rows);
         if (op === "_verifyBotMail") return verifyBotMail(userData, params);
         if (op === "_botCatalog") {
           botCatalog = params;
@@ -6982,12 +7091,7 @@ function createExecutor(host, cli, { store, openStore: openStore2, internalKey, 
           const team = store.readSnapshot().teams.find((row) => row.id === params.teamId);
           const member = team?.members.find((row) => row.id === params.memberId);
           if (!member?.bot || team.configVersion !== params.configVersion) throw Error("The saved bot seat changed. Reopen the roster.");
-          const addresses = {};
-          for (const row of team.members.filter((row2) => !row2.bot)) {
-            const binding = store.readMemberOperation(row.id);
-            if (binding?.status === "created" && store.isActiveOperation(binding)) addresses[row.id] = binding.kind === "structured" ? "orca_session_id:" + binding.sessionId : binding.handle;
-          }
-          return { team, member, addresses };
+          return { team, member, addresses: await managedMailAddresses(team) };
         }
         if (op === "_botRoleRecord") return store.recordBotRole(params.teamId, params.memberId, params.configVersion, params.role, params.previousState);
         if (op === "_teamDepth") {
@@ -7103,11 +7207,7 @@ function createExecutor(host, cli, { store, openStore: openStore2, internalKey, 
           await syncTeamRoles(team.id);
           const nativeRequest = nativeLaunchIntent(team, member, scope);
           if (hasBots(team)) {
-            const addresses = {};
-            for (const row of team.members.filter((row2) => !row2.bot)) {
-              const saved = store.readMemberOperation(row.id);
-              if (saved?.status === "created" && store.isActiveOperation(saved)) addresses[row.id] = saved.kind === "structured" ? "orca_session_id:" + saved.sessionId : saved.handle;
-            }
+            const addresses = await managedMailAddresses(team);
             const localHostId = (await rpc("status.get")).hostDescriptor?.installationId;
             if (!localHostId) throw Error("The local Orca installation identity is unavailable.");
             nativeRequest.prompt.text = botRoleBrief(team, member, localHostId, addresses);
@@ -7327,7 +7427,7 @@ function createExecutor(host, cli, { store, openStore: openStore2, internalKey, 
 
 // src/worker.mjs
 function activate(orca) {
-  if (orca.panels?.handle && process.platform !== "darwin") {
+  if (orca.panels?.handle) {
     let runner;
     const cli = async (args) => {
       runner ??= locateCli().then(createCliRunner).catch((error) => {
@@ -7338,9 +7438,11 @@ function activate(orca) {
     };
     const control = stockBotPanel({ host: orca.host, cli, profile: process.env.ORCA_USER_DATA_PATH });
     orca.panels.handle("botRoster", control);
-    orca.commands.register("team.initialise", () => control({ op: "ping" }));
-    orca.commands.register("team.control", () => control({ op: "ping" }));
-    return;
+    if (process.platform !== "darwin") {
+      orca.commands.register("team.initialise", () => control({ op: "ping" }));
+      orca.commands.register("team.control", () => control({ op: "ping" }));
+      return;
+    }
   }
   const internalKey = randomBytes4(32).toString("hex");
   let ready;

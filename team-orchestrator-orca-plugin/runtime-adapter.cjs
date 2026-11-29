@@ -386,7 +386,7 @@ var import_node_crypto3 = require("node:crypto");
 var identifier = (value) => typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(value);
 var label = (value) => typeof value === "string" && value.trim() && value.length <= 200 && !/[\u0000-\u001f]/.test(value);
 function validateBot(bot) {
-  if (!bot || !["local", "server", "client"].includes(bot.route) || !identifier(bot.hostId) || !identifier(bot.botId) || !label(bot.name) || !label(bot.hostName) || bot.route !== "client" && !identifier(bot.chatId) || bot.route === "client" && bot.chatId !== null || bot.home !== void 0 && typeof bot.home !== "boolean" || bot.route !== "server" && (bot.environmentId !== void 0 || bot.pairingRevision !== void 0) || bot.route === "server" && (!identifier(bot.environmentId) || !Number.isSafeInteger(bot.pairingRevision)) || Object.keys(bot).some((key) => !["route", "hostId", "botId", "name", "hostName", "chatId", "home", "environmentId", "pairingRevision"].includes(key))) {
+  if (!bot || !["local", "server", "client"].includes(bot.route) || !identifier(bot.hostId) || !identifier(bot.botId) || !label(bot.name) || !label(bot.hostName) || bot.route !== "client" && !identifier(bot.chatId) || bot.route === "client" && bot.chatId !== null || bot.home !== void 0 && typeof bot.home !== "boolean" || bot.route !== "server" && (bot.environmentId !== void 0 || bot.pairingRevision !== void 0) || bot.route === "server" && (!identifier(bot.environmentId) || (!Number.isSafeInteger(bot.pairingRevision) || bot.pairingRevision < 0)) || Object.keys(bot).some((key) => !["route", "hostId", "botId", "name", "hostName", "chatId", "home", "environmentId", "pairingRevision"].includes(key))) {
     throw Error("Select an existing bot and conversation on a verified Orca host.");
   }
   return bot;
@@ -568,12 +568,17 @@ async function botActivity(host, team, member, addresses, verifyPeer) {
     const route = row.bot ?? { route: "local" };
     const { messages } = await host.call(route, "orchestration.inbox", { terminal: address, limit: 100 });
     if (!Array.isArray(messages)) throw Error("Native mailbox evidence is unavailable.");
-    const view = { address, session, route, messages: messages.filter((message) => message.to_handle === address || session && message.to_handle === "orca_session_id:" + session) };
+    const view = { address, session, route, managed: !row.bot, messages: messages.filter((message) => message.to_handle === address || session && message.to_handle === "orca_session_id:" + session) };
     cache.set(row.id, view);
     return view;
   }
   async function observedAnswer(request, receiver, asker) {
     if (!questionId.test(request.id) || request.type !== "question") return null;
+    if (receiver.managed) {
+      if (asker.route.route !== "local") return { state: "managed reply route unverified" };
+      const answer2 = await verifyPeer({ managed: true, requestId: request.id, asker: asker.address, receiver: receiver.address });
+      return answer2 ? { state: "result received; direct review pending", answer: answer2 } : { state: "managed reply unverified" };
+    }
     const native = await host.call(receiver.route, "bots.request.outcome", { messageId: request.id });
     if (![receiver.session, receiver.route.chatId].includes(native?.chatId) || !native?.chatId) return null;
     if (native.outcome !== "answered") return { state: native.outcome ?? "stored; answer pending" };
@@ -593,7 +598,7 @@ async function botActivity(host, team, member, addresses, verifyPeer) {
   const rows = [];
   for (const child of [...parent ? [member] : [], ...team.members.filter((row) => row.boss === member.id)]) {
     const manager = team.members.find((row) => row.id === child.boss);
-    if (!child.bot) continue;
+    if (!child.bot && !addresses[child.id] || !manager.bot && !addresses[manager.id]) continue;
     const target = await inbox(child), supervisor = await inbox(manager);
     const prefix = "TEAM/" + team.id + "/" + team.configVersion + "/" + child.id + "/";
     const candidates = target.messages.filter((row) => row.type === "question" && row.subject.startsWith(prefix + "assign/"));
@@ -603,7 +608,7 @@ async function botActivity(host, team, member, addresses, verifyPeer) {
       let state = observation.state, reviewId = null;
       const sameAttempt = candidates.filter((row) => row.subject === request.subject);
       if (sameAttempt.length > 1) state = "duplicate assignment; review withheld";
-      else if (observation.answer && manager.bot) {
+      else if (observation.answer) {
         const reviews = supervisor.messages.filter((row) => row.type === "question" && row.subject === prefix + "review/" + request.id);
         if (reviews.length === 1) {
           const review = await observedAnswer(reviews[0], supervisor, target);
@@ -634,7 +639,20 @@ async function mediateBot({ op, input, invoke, rpc, paired, environments, author
   }
   if (op === "updateBotRoster") return internal("_updateBotRoster", input);
   const { team, member, addresses } = await internal("_botSeat", input);
-  if (op === "botActivity") return botActivity(host, team, member, addresses, (params) => internal("_verifyBotMail", params));
+  if (op === "botActivity") {
+    const seat = { teamId: team.id, memberId: member.id, configVersion: team.configVersion };
+    let observation;
+    try {
+      observation = await botActivity(host, team, member, addresses, (params) => internal("_verifyBotMail", params));
+    } catch (error) {
+      const saved = await internal("_botEvidence", { seat });
+      if (!saved.length) throw error;
+      return { rows: saved, detail: "Showing previous observations. " + error.message };
+    }
+    const rows = await internal("_botEvidence", { seat, rows: observation.rows });
+    const current = new Set(observation.rows.map((row) => row.id));
+    return { rows: rows.map((row) => current.has(row.id) ? row : { ...row, state: "Previously observed \xB7 " + row.state }), detail: observation.detail };
+  }
   if (op === "openBot") return host.open(member.bot);
   const localHostId = (await rpc("status.get")).hostDescriptor?.installationId;
   if (!localHostId) throw Error("Local Orca installation identity is unavailable.");
@@ -647,7 +665,7 @@ async function mediateBot({ op, input, invoke, rpc, paired, environments, author
   const record = (role2, previousState) => internal("_botRoleRecord", { teamId: team.id, memberId: member.id, configVersion: team.configVersion, role: role2, previousState });
   const operationId = prior?.operationId ?? Date.now() + "-" + (0, import_node_crypto3.randomBytes)(16).toString("hex");
   if (prior?.state === "recorded") {
-    await host.session(member.bot);
+    if (await host.session(member.bot) !== prior.sessionId) throw Error("The role was recorded in an earlier session. Inspect the pinned conversation before preparing a new revision.");
     return { status: "recorded" };
   }
   if (prior?.state === "rejected") throw Error("Orca rejected this role message. Check the selected chat and choose its current binding in Edit roster.");
@@ -791,12 +809,16 @@ async function installAdapter(electron, { version, identity, internalKey }) {
             if (!list || handlers.get("runtimeEnvironments:list") !== list) throw Error("Paired-server discovery is unavailable.");
             return list(event);
           };
+          const serverEpochs = /* @__PURE__ */ new Map();
           const paired = async (bot, method, params) => {
             await botGate(method);
             if (!remote || handlers.get("runtimeEnvironments:call") !== remote) throw Error("Paired-server RPC is unavailable.");
-            const response = await remote(event, { selector: bot.environmentId, expectedEnvironmentPairingRevision: bot.pairingRevision, method, params });
+            const epoch = serverEpochs.get(bot.environmentId);
+            if (["agentSession.send", "agentSession.reveal"].includes(method) && !epoch) throw Error("The paired server has no verified runtime epoch.");
+            const response = await remote(event, { selector: bot.environmentId, expectedEnvironmentPairingRevision: bot.pairingRevision, ...epoch ? { expectedEnvironmentRuntimeId: epoch } : {}, method, params });
             current();
             if (!response?.ok) throw Error(response?.error?.message || "The paired server is disconnected.");
+            if (method === "status.get" && response.result?.runtimeId) serverEpochs.set(bot.environmentId, response.result.runtimeId);
             return response.result;
           };
           const value2 = await mediateBot({ op: message.args.op, input: message.args.params, invoke, rpc: local, paired, environments, authority });

@@ -7,12 +7,22 @@ import {botKey,hasBots} from './bot-members.mjs';
 
 const app = document.getElementById('app');
 const rawCall = createBridge(window.parent);
-const stock = window.orca?.plugin?.request && !/Mac/.test(navigator.platform);
-const stockCall = (op,params) => window.orca.plugin.request('botRoster',{op,params},{timeoutMs:60000});
-const worker = stock ? {
-  connect:()=>stockCall('ping'),
-  call:(op,params)=>stockCall(({'storage.get':'load','workspace.readContext':'context'})[op]??op,params)
-} : createWorkerBridge(rawCall);
+const publicPanel = typeof window.orca?.plugin?.request==='function';
+const preferNative = /Mac/.test(navigator.platform);
+let stock = publicPanel && !preferNative;
+const stockCall = (op,params) => window.orca.plugin.request('botRoster',params===undefined?{op}:{op,params},{timeoutMs:60000});
+const legacy = createWorkerBridge((action,params,options)=>rawCall(action,params,
+  publicPanel && params?.teamWorker?.args?.op==='ping' ? {...options,timeoutMs:4000} : options));
+const worker = {
+  async connect(options) {
+    if(!stock) {
+      try {return await legacy.connect(options);}
+      catch(error){if(!publicPanel)throw error;stock=true;}
+    }
+    return stockCall('ping');
+  },
+  call:(op,params)=>stock ? stockCall(({'storage.get':'load','workspace.readContext':'context'})[op]??op,params) : legacy.call(op,params)
+};
 const call = (action, params) => worker.call(action, params);
 let connection = 'Panel loaded · worker activation unknown · compatibility layer checking…';
 let connectionReady = false;
@@ -45,7 +55,7 @@ let catalog={bots:[],issues:[]}, editRoster=null, activity=null, roleHandoff=nul
 function seatSelect(member, selected) {
   const current=selected && botKey(selected);
   const entry=catalog.bots.find(row=>botKey(row.bot)===current);
-  return `<label class="field">${escape(member.name)} · ${label(member.role)}<select data-bot-seat="${escape(member.id)}"><option value="" ${selected?'':'selected'}>Managed agent</option>${selected&&!entry?`<option value="saved" selected>${escape(selected.name)} · ${escape(selected.hostName)} (saved)</option>`:''}${catalog.bots.map(({bot,chatName,paused},i)=>`<option value="${i}" ${botKey(bot)===current?'selected':''} ${paused?'disabled':''}>${escape(bot.name)} · ${escape(bot.hostName)} · ${escape(chatName)}${paused?' (paused)':''}</option>`).join('')}</select></label>`;
+  return `<label class="field">${escape(member.name)} · ${label(member.role)}<select data-bot-seat="${escape(member.id)}"><option value="" ${selected?'':'selected'}>${stock && view==='new'?'Choose a bot':'Managed agent'}</option>${selected&&!entry?`<option value="saved" selected>${escape(selected.name)} · ${escape(selected.hostName)} (saved)</option>`:''}${catalog.bots.map(({bot,chatName,paused},i)=>`<option value="${i}" ${botKey(bot)===current?'selected':''} ${paused?'disabled':''}>${escape(bot.name)} · ${escape(bot.hostName)} · ${escape(chatName)}${paused?' (paused)':''}</option>`).join('')}</select></label>`;
 }
 function botOptions() {
   return button('Find Orca bots','discover-bots','','small')+catalog.issues.map(issue=>`<p class="validation">${escape(issue)}</p>`).join('');
@@ -134,27 +144,29 @@ function preview() {
 }
 function formView() {
   const namesIssue = leadNameIssue(form);
-  return `<div class="flow"><h1>New team</h1><p class="steps">① Setup <span>→</span> ② Models <span>→</span> ③ Preview <span>→</span> Launch</p></div>
+  return `<div class="flow"><h1>New team</h1><p class="steps">① Setup <span>→</span> ② ${stock?'Bot seats':'Models'} <span>→</span> ③ Preview <span>→</span> Launch</p></div>
     <section class="section"><h2><span>①</span> Setup</h2><label class="field">Team name<input id="team-name" data-form="name" value="${escape(form.name)}" maxlength="64" autocomplete="off"></label><label class="field">Lead name<input id="lead-names" data-form="leadNames" value="${escape(form.leadNames)}" maxlength="350" autocomplete="off" placeholder="UI, Dev, Review" aria-describedby="lead-names-hint lead-names-validation" aria-invalid="${Boolean(namesIssue)}"></label><small id="lead-names-hint" class="subtle">Optional · Separate names with commas and match the Leads count.</small><small id="lead-names-validation" class="validation" role="status">${escape(namesIssue)}</small><label class="field">Function<textarea id="team-purpose" data-form="purpose" maxlength="500" rows="2" placeholder="What the team is for, in a sentence">${escape(form.purpose)}</textarea></label>
     <div class="staffing-counts"><label class="field">Leads<select aria-label="Leads" data-count="leadCount">${[1,2,3,4,5].map(n=>`<option value="${n}" ${form.leadCount===n?'selected':''}>${n}</option>`).join('')}</select></label><label class="field">Workers per lead<select aria-label="Workers per lead" data-count="workersPerLead">${[1,2,3,4,5].map(n=>`<option value="${n}" ${form.workersPerLead===n?'selected':''}>${n}</option>`).join('')}</select></label></div></section>
-    <section class="section"><h2><span>②</span> CLI, model and effort per level</h2><p class="subtle">Default inherits your agent configuration.</p><div class="table-scroll"><table class="models"><thead><tr><th>Level</th><th>CLI</th><th>Model</th><th>Effort</th></tr></thead><tbody>${configRows()}</tbody></table></div>${capabilityNotice(workspace)}${button('Refresh models', 'refresh-capabilities', capabilitiesLoading || !workspace?.selectionToken ? 'disabled' : '', 'small')}</section>
+    ${stock?'':`<section class="section"><h2><span>②</span> CLI, model and effort per level</h2><p class="subtle">Default inherits your agent configuration.</p><div class="table-scroll"><table class="models"><thead><tr><th>Level</th><th>CLI</th><th>Model</th><th>Effort</th></tr></thead><tbody>${configRows()}</tbody></table></div>${capabilityNotice(workspace)}${button('Refresh models', 'refresh-capabilities', capabilitiesLoading || !workspace?.selectionToken ? 'disabled' : '', 'small')}</section>`}
     <section class="section"><details><summary>Orca bot seats</summary>${botOptions()}<div id="bot-seats">${newBotSeats()}</div></details></section>
     <section class="section"><h2><span>③</span> Organisation preview</h2><div id="preview">${preview()}</div></section>
-    ${state.teams.some(t=>!t.launch)?`<details><summary>Unstarted teams</summary>${state.teams.filter(t=>!t.launch).map(t=>button('Launch @'+escape(t.name),'launch-existing',`data-team="${state.teams.indexOf(t)}"`,'small')).join('')}</details>`:''}${projectSummary()}${launchControls()}<div class="actions">${button('Launch team', 'create', creationDisabled() ? 'disabled' : '', 'primary')}${button('Cancel', 'roster', '', 'secondary')}</div>`;
+    ${state.teams.some(t=>!t.launch && !hasBots(t))?`<details><summary>Unstarted teams</summary>${state.teams.filter(t=>!t.launch && !hasBots(t)).map(t=>button('Launch @'+escape(t.name),'launch-existing',`data-team="${state.teams.indexOf(t)}"`,'small')).join('')}</details>`:''}${projectSummary()}${launchControls()}<div class="actions">${button('Launch team', 'create', creationDisabled() ? 'disabled' : '', 'primary')}${button('Cancel', 'roster', '', 'secondary')}</div>`;
 }
 function creationDisabled() {
+  if(stock){try {if(planTeam(form).members.some(row=>!row.bot))return true;} catch{return true;}}
   return busy || capabilitiesLoading || !loaded || !storageAvailable || !workspace?.selectionToken || Boolean(targetError) || Boolean(leadNameIssue(form)) || (!form.bots && Boolean(sessionIssue(capabilityViews.get(workspace?.workspaceKey), { requireFresh: false })));
 }
 function projectSummary() {
   return `<p class="subtle" aria-label="Current project">Project: ${escape(workspace?.displayName || 'No project selected')}</p>${targetError ? `<p class="validation" role="alert">${escape(targetError)}</p>` : ''}`;
 }
 function launchControls() {
+  if(stock) return '<p class="subtle">Choose a bot for every seat. After saving, apply the Head’s brief in its selected Orca chat.</p>';
   return `<p class="subtle">All members start with their saved roles. Give assignments in the highest supervisor’s session.</p>`;
 }
 function botStatus(team,member) {
   const role=team.botRoles?.[member.id], current=role?.configVersion===team.configVersion;
   const state=stock?'Readiness unknown':member.bot.route==='client'?'Client admission required':!current?'Role awaiting preparation':role.state==='submitted'?'Role delivery unknown':role.state==='rejected'?'Role delivery rejected':'Role message recorded';
-  const details=activity?.memberId===member.id ? `<p>${escape(activity.detail??'')}${activity.rows.map(row=>`<br>${escape(row.state)} · ${escape(row.id)}`).join('')}</p>` : '';
+  const details=activity?.memberId===member.id ? `<p>${escape(activity.detail??'')}${activity.rows.map(row=>`<br>${escape(row.state)} · ${escape(row.id)}${row.observedAt?' · '+escape(new Date(row.observedAt).toLocaleString()):''}`).join('')}</p>` : '';
   return escape(state)+' '+button('Check mail','bot-activity',`data-team="${team.id}" data-member="${member.id}"`,'small')+details;
 }
 function roster() {
@@ -177,7 +189,7 @@ function settingsView() {
   return `<h1>Settings</h1><section class="section" aria-label="Connection"><h2>Connection</h2><p>Connected to Orca</p>${button('Test connection', 'test-connection', '', 'small')}<details><summary>Technical details</summary><p>${escape(connection)}</p></details></section>${claudeContextView()}${cleanupView()}<section class="section"><h2>Roster display</h2><label class="check"><input type="checkbox" data-setting="chart" ${state.settings.chart ? 'checked' : ''} ${busy || !loaded ? 'disabled' : ''}> Show organisation tree</label><label class="field">Team cards<select data-setting="layout" ${busy || !loaded ? 'disabled' : ''}><option value="stacked" ${state.settings.layout === 'stacked' ? 'selected' : ''}>Stacked</option><option value="columns" ${state.settings.layout === 'columns' ? 'selected' : ''}>Side by side when there is room</option></select></label></section><section class="section"><h2>Team launching</h2><p>Launch calls go to the bundled worker on your PC through the runtime adapter. Orca opens agent tabs on each team's saved project and execution host and passes each role brief as its startup prompt. The panel records actual created-tab receipts; it does not infer readiness or provider session IDs.</p><p>Default model and effort inherit agent configuration. New teams start all roster members. Tasks share the selected directory. Scope coordination does not isolate undeclared filesystem writes.</p></section>`;
 }
 function unavailableView() {
-  return `<section class="unavailable" aria-label="Plugin unavailable"><div role="alert"><h1>Plugin unavailable</h1><p>${connectionReady ? 'Your saved teams could not be loaded.' : 'Team Orchestrator could not connect to Orca.'}</p></div><div class="actions">${button('Retry', 'retry-plugin', '', 'primary small')}${button(showFailureDetails ? 'Hide details' : 'Details', 'failure-details', `aria-expanded="${showFailureDetails}" aria-controls="failure-details"`, 'secondary small')}</div>${showFailureDetails ? `<div id="failure-details" class="failure-details"><p>${escape(problem || connection)}</p>${connectionReady ? storageRecoveryView() : '<p>In Orca’s command menu, run <strong>Team Orchestrator: Initialise local adapter</strong>, then retry.</p>'}</div>` : ''}</section>`;
+  return `<section class="unavailable" aria-label="Plugin unavailable"><div role="alert"><h1>Plugin unavailable</h1><p>${stock && problem ? escape(problem) : connectionReady ? 'Your saved teams could not be loaded.' : 'Team Orchestrator could not connect to Orca.'}</p></div><div class="actions">${button('Retry', 'retry-plugin', '', 'primary small')}${button(showFailureDetails ? 'Hide details' : 'Details', 'failure-details', `aria-expanded="${showFailureDetails}" aria-controls="failure-details"`, 'secondary small')}</div>${showFailureDetails ? `<div id="failure-details" class="failure-details"><p>${escape(problem || connection)}</p>${connectionReady ? storageRecoveryView() : '<p>In Orca’s command menu, run <strong>Team Orchestrator: Initialise local adapter</strong>, then retry.</p>'}</div>` : ''}</section>`;
 }
 function render() {
   app.setAttribute('aria-busy', String(busy));
@@ -185,7 +197,7 @@ function render() {
   app.innerHTML = `<header class="app-header"><div class="brand"><span aria-hidden="true">◆</span> Team Orchestrator<small>v${escape(__PLUGIN_DISPLAY_VERSION__)}</small></div>${usable ? `<nav aria-label="Team Orchestrator">${[['roster', 'Roster'], ['new', 'New team'], ['settings', 'Settings']].map(([id, text]) => button(text, id, `aria-current="${view === id ? 'page' : 'false'}"`, view === id ? 'active' : '')).join('')}</nav>` : ''}</header><main>${!usable ? loading ? '<p class="loading" role="status">Connecting to Orca…</p>' : unavailableView() : `
     ${problem ? `<div class="notice error" role="alert">${escape(problem)} ${canRetry ? button('Retry storage', 'retry', busy ? 'disabled' : '', 'small') : ''}</div>` : ''}
     ${message ? `<p class="notice success" role="status">${escape(message)}</p>` : ''}
-    ${roleHandoff && view==='roster' ? `<section class="section"><h2>Apply this role in Orca</h2><p>${escape(roleHandoff.destination)} · ${escape(roleHandoff.chatId??'Client selects receiving chat')}</p><label class="field">${roleHandoff.head?'Copy this brief and your goal into the Head’s selected conversation. Its assignments carry each direct report’s role.':'Copy these instructions into the selected conversation.'}<textarea readonly>${escape(roleHandoff.brief)}</textarea></label>${button('Close instructions','close-role')}</section>` : ''}
+    ${roleHandoff && view==='roster' && state.teams.some(t=>t.id===roleHandoff.teamId && t.configVersion===roleHandoff.configVersion && t.scope.workspaceKey===workspace?.workspaceKey) ? `<section class="section"><h2>Apply this role in Orca</h2><p>${escape(roleHandoff.destination)} · ${escape(roleHandoff.chatId??'Client selects receiving chat')}</p><label class="field">${roleHandoff.head?'Copy this brief and your goal into the Head’s selected conversation. Its assignments carry each direct report’s role.':'Copy these instructions into the selected conversation.'}<textarea readonly>${escape(roleHandoff.brief)}</textarea></label>${button('Close instructions','close-role')}</section>` : ''}
     ${view === 'new' ? formView() : view === 'edit' ? editRosterView() : view === 'settings' ? settingsView() : roster()}`}
     </main>${usable ? '<footer>Orca · Agent teams</footer>' : ''}`;
   if (busy) for (const control of app.querySelectorAll('button,input,select,textarea')) control.disabled = true;
@@ -223,7 +235,7 @@ async function refreshTargets() {
   return workspace;
 }
 async function refreshCapabilities(params, scope, force = false, retry = 0) {
-  if (!scope?.selectionToken || capabilitiesLoading) return;
+  if (stock || !scope?.selectionToken || capabilitiesLoading) return;
   const previous = capabilityViews.get(scope.workspaceKey);
   if (!force && previous && !awaitingCatalog(previous)) return;
   clearTimeout(capabilityRetryTimer);
@@ -302,7 +314,8 @@ async function submit(action, params, request) {
 }
 async function launchTeam(index) {
   const team = state.teams[index];
-  const members = stock && hasBots(team) ? team.members.filter(member=>!member.boss) : initialMembers(team);
+  const planned=initialMembers(team);
+  const members = stock && hasBots(team) ? team.members.filter(member=>!member.boss) : team.members.filter(member=>member.bot || planned.includes(member));
   if(hasBots(team)) members.sort((a,b)=>Number(Boolean(a.bot))-Number(Boolean(b.bot)) || b.level-a.level);
   if (!members.length) throw Error('No highest supervisor exists in this saved roster.');
   busy = true; problem=''; render();
@@ -316,7 +329,7 @@ async function launchTeam(index) {
         const receipt=member.bot
           ? await call('prepareBot',{teamId:team.id,memberId:member.id,configVersion:team.configVersion})
           : await call('launchSupervisor',{teamId:team.id,memberId:member.id,requestId:`${team.id}-${member.id}`,configVersion:team.configVersion});
-        if(receipt.status==='owner-handoff') {roleHandoff={...receipt,teamId:team.id,memberId:member.id};message='Roster saved. Apply the Head’s instructions in the selected chat to start assignments.';continue;}
+        if(receipt.status==='owner-handoff') {roleHandoff={...receipt,teamId:team.id,configVersion:team.configVersion,memberId:member.id};message='Roster saved. Apply the Head’s instructions in the selected chat to start assignments.';continue;}
         if(['created','recorded','mail-only'].includes(receipt.status))created++;else failures.push(member.name);
       }catch(error){failures.push(`${member.name}: ${error.message}`);if(error.code==='dispatch_depth_unavailable'){problem=error.message;break;}}
     }
@@ -355,7 +368,7 @@ app.addEventListener('click', async event => {
     busy=true;problem='';render();
     try{
       const result=await call(action==='open-bot'?'openBot':'botActivity',{teamId:team.id,memberId:target.dataset.member,configVersion:team.configVersion});
-      if(result.status==='owner-handoff') roleHandoff={...result,teamId:team.id,memberId:target.dataset.member};
+      if(result.status==='owner-handoff') roleHandoff={...result,teamId:team.id,configVersion:team.configVersion,memberId:target.dataset.member};
       if(action==='bot-activity')activity={memberId:target.dataset.member,rows:result.rows,detail:result.detail};
     }catch(error){problem=error.message;}finally{busy=false;render();}
     return;

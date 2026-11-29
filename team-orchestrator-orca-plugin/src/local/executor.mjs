@@ -12,6 +12,7 @@ import { createQuestionService } from './questions.mjs';
 import {planTeam} from '../team.mjs';
 import { initialMembers } from '../launch.mjs';
 import {botKey, botRoleBrief, hasBots} from '../bot-members.mjs';
+import {matchesTerminalObservation} from './terminal-identity.mjs';
 import {verifyBotMail} from './bot-mail-proof.mjs';
 import { createRecoveryService } from './recovery.mjs';
 import { createDispatchService } from './dispatch.mjs';
@@ -91,6 +92,25 @@ export function createExecutor(host, cli, { store, openStore, internalKey, userD
     } catch { stopped = true; }
     finally { polling = false; }
   }
+  async function managedMailAddresses(team) {
+    const addresses={};
+    const bindings=team.members.filter(row=>!row.bot).map(row=>store.readMemberOperation(row.id)).filter(binding=>binding?.status==='created' && store.isActiveOperation(binding));
+    if(!bindings.length) return addresses;
+    const status=await rpc('status.get');
+    for(const binding of bindings) {
+      if(binding.runtimeId!==status?.runtimeId || binding.scope?.workspaceKey!==team.scope.workspaceKey) continue;
+      if(binding.kind==='structured') {
+        const address=(await rpc('orchestration.sessionAddress',{sessionId:binding.sessionId}))?.orcaSessionId;
+        if(!address?.startsWith('orca_session_id:')) continue;
+        const location=(await rpc('orchestration.partyLocation',{address}))?.location;
+        if(location?.kind==='chat' && location.sessionId===binding.sessionId && location.worktreeId===binding.scope.workspaceId) addresses[binding.memberId]=address;
+      } else {
+        const terminal=(await rpc('terminal.show',{terminal:binding.handle}))?.terminal;
+        if(terminal?.handle===binding.handle && terminal.connected && terminal.worktreeId===binding.scope.workspaceId && terminal.executionHostId===binding.scope.executionHostId && terminal.agentIdentity===binding.nativeRequest.agent && terminal.tabId+':'+terminal.leafId===binding.paneKey && matchesTerminalObservation(terminal,binding.observation)) addresses[binding.memberId]=binding.handle;
+      }
+    }
+    return addresses;
+  }
   const selections = new Map();
   let botCatalog;
   function requireKnownBots(bots) {
@@ -166,6 +186,7 @@ export function createExecutor(host, cli, { store, openStore, internalKey, userD
       // the panel's own context call must never create a store, so it is the one op that does not open one
       if (op !== 'context') await ensureStore();
       if (op?.startsWith('_')) {
+        if(op==='_botEvidence')return store.botEvidence(params.seat,params.rows);
         if(op==='_verifyBotMail')return verifyBotMail(userData,params);
         if(op==='_botCatalog') {botCatalog=params;return {saved:true};}
         if (op==='_updateBotRoster') {
@@ -178,12 +199,7 @@ export function createExecutor(host, cli, { store, openStore, internalKey, userD
           const team=store.readSnapshot().teams.find(row=>row.id===params.teamId);
           const member=team?.members.find(row=>row.id===params.memberId);
           if(!member?.bot || team.configVersion!==params.configVersion) throw Error('The saved bot seat changed. Reopen the roster.');
-          const addresses={};
-          for (const row of team.members.filter(row=>!row.bot)) {
-            const binding=store.readMemberOperation(row.id);
-            if(binding?.status==='created' && store.isActiveOperation(binding)) addresses[row.id]=binding.kind==='structured'?'orca_session_id:'+binding.sessionId:binding.handle;
-          }
-          return {team,member,addresses};
+          return {team,member,addresses:await managedMailAddresses(team)};
         }
         if (op==='_botRoleRecord') return store.recordBotRole(params.teamId,params.memberId,params.configVersion,params.role,params.previousState);
         if(op==='_teamDepth'){
@@ -268,11 +284,7 @@ export function createExecutor(host, cli, { store, openStore, internalKey, userD
           await syncTeamRoles(team.id);
           const nativeRequest=nativeLaunchIntent(team,member,scope);
           if(hasBots(team)) {
-            const addresses={};
-            for(const row of team.members.filter(row=>!row.bot)) {
-              const saved=store.readMemberOperation(row.id);
-              if(saved?.status==='created' && store.isActiveOperation(saved)) addresses[row.id]=saved.kind==='structured'?'orca_session_id:'+saved.sessionId:saved.handle;
-            }
+            const addresses=await managedMailAddresses(team);
             const localHostId=(await rpc('status.get')).hostDescriptor?.installationId;
             if(!localHostId) throw Error('The local Orca installation identity is unavailable.');
             nativeRequest.prompt.text=botRoleBrief(team,member,localHostId,addresses);

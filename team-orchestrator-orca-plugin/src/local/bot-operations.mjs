@@ -13,7 +13,19 @@ export async function mediateBot({op,input,invoke,rpc,paired,environments,author
   }
   if(op==='updateBotRoster') return internal('_updateBotRoster',input);
   const {team,member,addresses}=await internal('_botSeat',input);
-  if(op==='botActivity')return botActivity(host,team,member,addresses,params=>internal('_verifyBotMail',params));
+  if(op==='botActivity') {
+    const seat={teamId:team.id,memberId:member.id,configVersion:team.configVersion};
+    let observation;
+    try {observation=await botActivity(host,team,member,addresses,params=>internal('_verifyBotMail',params));}
+    catch(error) {
+      const saved=await internal('_botEvidence',{seat});
+      if(!saved.length)throw error;
+      return {rows:saved,detail:'Showing previous observations. '+error.message};
+    }
+    const rows=await internal('_botEvidence',{seat,rows:observation.rows});
+    const current=new Set(observation.rows.map(row=>row.id));
+    return {rows:rows.map(row=>current.has(row.id)?row:{...row,state:'Previously observed · '+row.state}),detail:observation.detail};
+  }
   if(op==='openBot') return host.open(member.bot);
   const localHostId=(await rpc('status.get')).hostDescriptor?.installationId;
   if(!localHostId) throw Error('Local Orca installation identity is unavailable.');
@@ -25,7 +37,10 @@ export async function mediateBot({op,input,invoke,rpc,paired,environments,author
   }
   const record=(role,previousState)=>internal('_botRoleRecord',{teamId:team.id,memberId:member.id,configVersion:team.configVersion,role,previousState});
   const operationId=prior?.operationId ?? Date.now()+'-'+randomBytes(16).toString('hex');
-  if(prior?.state==='recorded') {await host.session(member.bot); return {status:'recorded'};}
+  if(prior?.state==='recorded') {
+    if(await host.session(member.bot)!==prior.sessionId) throw Error('The role was recorded in an earlier session. Inspect the pinned conversation before preparing a new revision.');
+    return {status:'recorded'};
+  }
   if(prior?.state==='rejected') throw Error('Orca rejected this role message. Check the selected chat and choose its current binding in Edit roster.');
   const prepared=await host.prepare(member.bot,operationId,botRoleBrief(team,member,localHostId,addresses),prior);
   if(prior) {

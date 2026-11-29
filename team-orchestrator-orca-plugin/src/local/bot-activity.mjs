@@ -1,7 +1,7 @@
 // Read native question and answer records from both ends of each direct edge.
 // Inbox reads never consume mail. A subject only identifies candidates.
 const questionId = /^msg_[A-Za-z0-9_-]{1,160}$/;
-function answerFor(messages, request) {
+export function answerFor(messages, request) {
   const answers=messages.filter(message=>{
     if(message.thread_id!==request.id || !questionId.test(message.id)) return false;
     try {const payload=JSON.parse(message.payload);return payload?.requestId===request.id && Boolean(payload.botAnswer);}
@@ -21,12 +21,17 @@ export async function botActivity(host,team,member,addresses,verifyPeer) {
     const route=row.bot ?? {route:'local'};
     const {messages}=await host.call(route,'orchestration.inbox',{terminal:address,limit:100});
     if(!Array.isArray(messages))throw Error('Native mailbox evidence is unavailable.');
-    const view={address,session,route,messages:messages.filter(message=>message.to_handle===address || session && message.to_handle==='orca_session_id:'+session)};
+    const view={address,session,route,managed:!row.bot,messages:messages.filter(message=>message.to_handle===address || session && message.to_handle==='orca_session_id:'+session)};
     cache.set(row.id,view);
     return view;
   }
   async function observedAnswer(request,receiver,asker) {
     if(!questionId.test(request.id) || request.type!=='question')return null;
+    if(receiver.managed) {
+      if(asker.route.route!=='local') return {state:'managed reply route unverified'};
+      const answer=await verifyPeer({managed:true,requestId:request.id,asker:asker.address,receiver:receiver.address});
+      return answer ? {state:'result received; direct review pending',answer} : {state:'managed reply unverified'};
+    }
     const native=await host.call(receiver.route,'bots.request.outcome',{messageId:request.id});
     if(![receiver.session,receiver.route.chatId].includes(native?.chatId) || !native?.chatId) return null;
     if(native.outcome!=='answered')return {state:native.outcome??'stored; answer pending'};
@@ -46,7 +51,7 @@ export async function botActivity(host,team,member,addresses,verifyPeer) {
   const rows=[];
   for(const child of [...(parent?[member]:[]),...team.members.filter(row=>row.boss===member.id)]) {
     const manager=team.members.find(row=>row.id===child.boss);
-    if(!child.bot)continue;
+    if(!child.bot && !addresses[child.id] || !manager.bot && !addresses[manager.id])continue;
     const target=await inbox(child), supervisor=await inbox(manager);
     const prefix='TEAM/'+team.id+'/'+team.configVersion+'/'+child.id+'/';
     const candidates=target.messages.filter(row=>row.type==='question' && row.subject.startsWith(prefix+'assign/'));
@@ -56,7 +61,7 @@ export async function botActivity(host,team,member,addresses,verifyPeer) {
       let state=observation.state, reviewId=null;
       const sameAttempt=candidates.filter(row=>row.subject===request.subject);
       if(sameAttempt.length>1) state='duplicate assignment; review withheld';
-      else if(observation.answer && manager.bot) {
+      else if(observation.answer) {
         const reviews=supervisor.messages.filter(row=>row.type==='question' && row.subject===prefix+'review/'+request.id);
         if(reviews.length===1) {
           const review=await observedAnswer(reviews[0],supervisor,target);

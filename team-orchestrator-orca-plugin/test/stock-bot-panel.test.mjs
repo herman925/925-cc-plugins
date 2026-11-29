@@ -1,33 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, mkdir, rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+
 import {randomUUID} from 'node:crypto';
-import {stockBotPanel} from '../src/local/stock-bot-panel.mjs';
+import {stockFixture} from './stock-bot-fixture.mjs';
 import {DEFAULT_FORM} from '../src/team.mjs';
 
 test('public panel persists a mixed-host roster, role handoff, membership edits and separate team membership',async t=>{
-  const root=await mkdtemp(join(tmpdir(),'stock-roster-'));
-  t.after(()=>rm(root,{recursive:true,force:true,maxRetries:3}));
-  const project=join(root,'project'),profile=join(root,'profile');
-  await Promise.all([mkdir(profile),mkdir(project)]);
-  const focus='identity:current', local='desktop',remote='server';
-  let pairingRevision=4;
-  const host={call:async method=>method==='workspace.readContext'?{workspaceId:focus}:{workspaces:[{id:focus,name:'Test',hostId:'local',kind:'folder',path:project}]}};
-  const commands=[];
-  const cli=async args=>{
-    commands.push(args);
-    const server=args.at(-1)==='pair';
-    if(args[0]==='environment')return {environments:[{id:'pair',name:'Remote',pairingRevision}]};
-    if(args[0]==='worktree'&&args[1]==='show')return {worktree:{id:'folder:test',hostId:'local',path:project}};
-    if(args[0]==='worktree')return {installationId:server?remote:local};
-    if(args[1]==='list')return {bots:[{id:'bot',name:'Raven'},{id:'second',name:'Finch'}]};
-    if(args[1]==='chats')return {chats:[{id:'chat-'+args[3],title:'Pinned',home:true,closed:false}]};
-    if(args[1]==='inbox')return {messages:[]};
-    throw Error('Unexpected native effect '+args[0]);
-  };
-  const panel=()=>stockBotPanel({host,cli,profile});
+  const fixture=await stockFixture();
+  const {panel,local,remote,commands}=fixture;
+  t.after(fixture.close);
   const run=panel();
   const scope=await run({op:'context'});
   const {bots}=await run({op:'discoverBots'});
@@ -57,7 +38,7 @@ test('public panel persists a mixed-host roster, role handoff, membership edits 
   assert.equal(edited.teams[0].members[1].roleVersion,2);
   assert.equal(edited.teams[1].members[1].bot.botId,'bot');
   await assert.rejects(reopened({op:'openBot',params:seat}),/current bot seat/);
-  pairingRevision++;
+  fixture.rePair();
   await assert.rejects(reopened({op:'openBot',params:{...seat,memberId:worker.id,configVersion:2}}),/unavailable/);
   assert.ok(commands.every(args=>!args.includes('send')&&!args.includes('launch')));
 });

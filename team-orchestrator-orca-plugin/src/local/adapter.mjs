@@ -94,12 +94,16 @@ export async function installAdapter(electron, { version, identity, internalKey 
             if(!list || handlers.get('runtimeEnvironments:list')!==list) throw Error('Paired-server discovery is unavailable.');
             return list(event);
           };
+          const serverEpochs=new Map();
           const paired=async(bot,method,params)=>{
             await botGate(method);
             if(!remote || handlers.get('runtimeEnvironments:call')!==remote) throw Error('Paired-server RPC is unavailable.');
-            const response=await remote(event,{selector:bot.environmentId,expectedEnvironmentPairingRevision:bot.pairingRevision,method,params});
+            const epoch=serverEpochs.get(bot.environmentId);
+            if(['agentSession.send','agentSession.reveal'].includes(method) && !epoch) throw Error('The paired server has no verified runtime epoch.');
+            const response=await remote(event,{selector:bot.environmentId,expectedEnvironmentPairingRevision:bot.pairingRevision,...(epoch?{expectedEnvironmentRuntimeId:epoch}:{}),method,params});
             current();
             if(!response?.ok) throw Error(response?.error?.message || 'The paired server is disconnected.');
+            if(method==='status.get' && response.result?.runtimeId) serverEpochs.set(bot.environmentId,response.result.runtimeId);
             return response.result;
           };
           const value=await mediateBot({op:message.args.op,input:message.args.params,invoke,rpc:local,paired,environments,authority});

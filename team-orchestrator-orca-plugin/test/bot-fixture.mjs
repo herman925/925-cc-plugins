@@ -18,13 +18,15 @@ export function botFixture(db) {
     CREATE TABLE peer_mail_messages(message_id TEXT,conversation_id TEXT,remote_party TEXT);
     CREATE TABLE federation_relay_items(dispatch_id TEXT,direction TEXT,kind TEXT,message_id TEXT,payload TEXT);
     PRAGMA user_version=52;`);
-  function exchange(sender,recipient,args,subject,body) {
+  function exchange(sender,recipient,args,subject,respond) {
     const cross=sender.place!==recipient.place;
     const expected=cross?(sender.place==='desk'?['--on','pair','--to','bot:'+recipient.id,'--chat',recipient.chat]:['--on-client','desk','--to','bot:'+recipient.id]):['--to','bot:'+recipient.id,'--chat',recipient.chat];
     assert.deepEqual(args,expected);
     const request={id:id(),subject,type:'question',from_handle:cross?'peer display':addr(sender),to_handle:addr(recipient),body:'assignment'};
+    mail(recipient,request);
+    const body=respond(request);
     const answer={id:id(),thread_id:request.id,subject:'Re: '+subject,type:'status',payload:JSON.stringify({requestId:request.id,botAnswer:{}}),body,from_handle:cross?'peer display':addr(recipient),to_handle:addr(sender)};
-    mail(recipient,request); mail(sender,answer);
+    mail(sender,answer);
     outcomes.set(request.id,{chatId:recipient.chat,outcome:'answered',answer:cross?null:body,mailIds:cross?[]:[answer.id]});
     outcomes.set('client:'+request.id,{chatId:null,outcome:'answered',answer:body,mailIds:[answer.id]});
     if(cross) {
@@ -50,10 +52,16 @@ export function botFixture(db) {
         assert.equal(slot.bot.botId,child.id);
         const bossSlot=team.members.find(row=>row.bot?.botId===boss.id);
         assert.equal(slot.boss,bossSlot.id);
-        assign(child);
         const prefix='TEAM/'+team.id+'/'+team.configVersion+'/'+slot.id+'/';
-        const {request,answer}=exchange(boss,child,route.args,prefix+'assign/'+randomUUID(),'Evidence from '+child.id);
-        exchange(child,boss,route.reviewRoute.args,prefix+'review/'+request.id,'ACCEPT '+answer.id+' Evidence checked.');
+        const {request,answer}=exchange(boss,child,route.args,prefix+'assign/'+randomUUID(),()=>{
+          assign(child);
+          return 'Evidence from '+child.id;
+        });
+        exchange(child,boss,route.reviewRoute.args,prefix+'review/'+request.id,()=>{
+          const received=inbox.get(boss.id).find(row=>row.id===answer.id && row.thread_id===request.id);
+          assert.equal(received.body,'Evidence from '+child.id);
+          return 'ACCEPT '+received.id+' Evidence checked.';
+        });
       }
     }
     assign(head);

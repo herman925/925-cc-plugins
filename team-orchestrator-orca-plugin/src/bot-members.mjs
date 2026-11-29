@@ -6,7 +6,7 @@ export function validateBot(bot) {
       || (bot.route === 'client' && bot.chatId !== null)
       || (bot.home !== undefined && typeof bot.home !== 'boolean')
       || (bot.route !== 'server' && (bot.environmentId !== undefined || bot.pairingRevision !== undefined))
-      || (bot.route === 'server' && (!identifier(bot.environmentId) || !Number.isSafeInteger(bot.pairingRevision)))
+      || (bot.route === 'server' && (!identifier(bot.environmentId) || (!Number.isSafeInteger(bot.pairingRevision) || bot.pairingRevision<0)))
       || Object.keys(bot).some(key => !['route','hostId','botId','name','hostName','chatId','home','environmentId','pairingRevision'].includes(key))) {
     throw Error('Select an existing bot and conversation on a verified Orca host.');
   }

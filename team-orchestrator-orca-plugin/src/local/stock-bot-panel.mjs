@@ -1,10 +1,12 @@
 import {createHash, randomUUID} from 'node:crypto';
-import {isAbsolute} from 'node:path';
+import {isAbsolute,join} from 'node:path';
+import {lstat} from 'node:fs/promises';
+import {stockBotMail} from './stock-bot-mail.mjs';
 import {botHost} from './bot-host.mjs';
 import {botKey, botRoleBrief} from '../bot-members.mjs';
 import {openTeamStore} from './store.mjs';
 import {projectRoot, syncProjectRoles} from './project-roles.mjs';
-import {planTeam} from '../team.mjs';
+import {planTeam,emptyTeamState} from '../team.mjs';
 
 // The stock plugin host supplies its active profile and focused workspace. Use published CLI
 // selectors only. In particular, a worker has no mail sender identity of its own.
@@ -50,7 +52,7 @@ export function stockBotPanel({host, cli, profile, openStore = openTeamStore}) {
   }
   return async ({op,params={},nonce}={})=>{
     if (typeof profile!=='string' || !isAbsolute(profile)) throw Error('The stock Orca worker did not supply its active profile.');
-    if (op==='ping') return {nonce,ready:true,platform:process.platform,workerPid:process.pid,stockRoster:true,detail:'Public Orca roster and native CLI'};
+    if (op==='ping') return {...(typeof nonce==='string'?{nonce}:{}),ready:true,platform:process.platform,workerPid:process.pid,stockRoster:true,detail:'Public Orca roster and native CLI'};
     const {scope,root,focus}=await focused();
     const authority=async()=>{
       if ((await host.call('workspace.readContext'))?.workspaceId!==focus) throw Error('The active workspace changed. Reopen the roster.');
@@ -68,11 +70,19 @@ export function stockBotPanel({host, cli, profile, openStore = openTeamStore}) {
       return discovered;
     }
     if (op==='capabilities') return {workspaceKey:scope.workspaceKey,executionHostId:'local',connection:'connected',observedAt:Date.now(),agents:{},session:{status:'missing'}};
+    if ((op==='load'||op==='rosterStatus') && !stores.has(root)) {
+      try {await lstat(join(root,'.orca','team-orchestrator','team.sqlite'));}
+      catch(error) {
+        if(error.code!=='ENOENT')throw error;
+        return {value:emptyTeamState(),telemetry:{members:{},observedAt:null}};
+      }
+    }
     if (!stores.has(root)) stores.set(root,openStore({userData:profile,projectRoot:root}).catch(error=>{stores.delete(root);throw error;}));
     const store=await stores.get(root);
     if (op==='load'||op==='rosterStatus') return {value:store.readSnapshot(),telemetry:{members:{},observedAt:null}};
     if (op==='updateSettings') {await authority();return {value:store.updateSettings(params)};}
     if (op==='createTeam'||op==='updateBotRoster') {
+      if(op==='updateBotRoster' && !store.readSnapshot().teams.some(row=>row.id===params.teamId && row.scope.workspaceKey===scope.workspaceKey)) throw Error('Open the workspace that owns this roster.');
       const replay=store.replay(op,params);
       let snapshot=replay;
       if (!snapshot) {
@@ -97,11 +107,14 @@ export function stockBotPanel({host, cli, profile, openStore = openTeamStore}) {
     if(member.bot.route==='client' && !member.boss) throw Error('A listening-client pairing cannot select an owner-facing Head chat. Open the team on the Head’s host or choose a pinned chat.');
     if(op==='botActivity') {
       if(member.bot.route==='client') throw Error('Only the listening client can inspect the receiving mailbox.');
-      const selector=member.bot.route==='local'?'local':member.bot.environmentId;
-      const {messages}=await cli(['orchestration','inbox','--terminal','orca_session_id:'+member.bot.chatId,'--limit','100','--full','--environment',selector]);
-      const prefix='TEAM/'+team.id+'/'+team.configVersion+'/';
-      const rows=messages.filter(row=>row.to_handle==='orca_session_id:'+member.bot.chatId && row.subject?.startsWith(prefix)).map(row=>({id:row.id,state:'Mail observed; result and review unverified'}));
-      return {rows,detail:'Native inbox for this conversation. The stock CLI does not attest bot outcomes or manager acceptance.'};
+      return stockBotMail(team,member,async bot=>{
+        if(!current.bots.some(row=>botKey(row.bot)===botKey(bot) && !row.paused)) throw Error('The selected bot or pairing is unavailable.');
+        const address='orca_session_id:'+bot.chatId;
+        const selector=bot.route==='local'?'local':bot.environmentId;
+        const {messages}=await cli(['orchestration','inbox','--terminal',address,'--limit','100','--full','--environment',selector]);
+        if(bot.route==='server' && !(await environments()).some(row=>row.id===bot.environmentId && row.pairingRevision===bot.pairingRevision)) throw Error('The pairing changed during the mailbox read.');
+        return messages.filter(row=>row.to_handle===address);
+      });
     }
     return {status:'owner-handoff',brief:botRoleBrief(team,member,current.localHostId,{},true),head:!member.boss,destination:binding.bot.hostName+' / '+binding.bot.name+' / '+binding.chatName,chatId:binding.bot.chatId};
   };

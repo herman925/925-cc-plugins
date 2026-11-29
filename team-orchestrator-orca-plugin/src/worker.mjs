@@ -7,7 +7,7 @@ import { locateCli, createCliRunner } from './local/cli.mjs';
 import { createExecutor } from './local/executor.mjs';
 import { openTeamStore } from './local/store.mjs';
 export default function activate(orca) {
-  if (orca.panels?.handle && process.platform !== 'darwin') {
+  if (orca.panels?.handle) {
     let runner;
     const cli = async args => {
       runner ??= locateCli().then(createCliRunner).catch(error=>{runner=null;throw error;});
@@ -15,9 +15,11 @@ export default function activate(orca) {
     };
     const control=stockBotPanel({host:orca.host,cli,profile:process.env.ORCA_USER_DATA_PATH});
     orca.panels.handle('botRoster',control);
-    orca.commands.register('team.initialise',()=>control({op:'ping'}));
-    orca.commands.register('team.control',()=>control({op:'ping'}));
-    return;
+    if(process.platform!=='darwin') {
+      orca.commands.register('team.initialise',()=>control({op:'ping'}));
+      orca.commands.register('team.control',()=>control({op:'ping'}));
+      return;
+    }
   }
   const internalKey = randomBytes(32).toString('hex');
   let ready;

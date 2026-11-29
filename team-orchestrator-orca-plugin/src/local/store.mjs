@@ -199,7 +199,10 @@ async function openStore({ userData, projectRoot, sqlite = () => import('node:sq
           for (const [id,bot] of Object.entries(input.changes)) {
             const member=team.members.find(row=>row.id===id);
             if (!member) fail('Unknown roster seat.');
-            if (member.bot && bot && botKey(member.bot)===botKey(bot)) continue;
+            if (member.bot && bot && botKey(member.bot)===botKey(bot)) {
+              member.bot=validateBot(bot);
+              continue;
+            }
             if (this.readMemberOperation(id) || this.readMemberDispatch(id)) fail('This seat has a managed session. Its identity is reserved.');
 
             if(bot) member.bot=validateBot(bot);
@@ -210,6 +213,21 @@ async function openStore({ userData, projectRoot, sqlite = () => import('node:sq
           delete team.configuration.bots;
           team.configVersion++;
           archive(team);
+        });
+      },
+      botEvidence({teamId,memberId,configVersion}, observed) {
+        return atomicDispatch(()=>{
+          const team=readSnapshot().teams.find(row=>row.id===teamId);
+          if(team?.configVersion!==configVersion || !team.members.some(row=>row.id===memberId&&row.bot)) fail('The saved seat changed. Reopen the roster.');
+          const key='bot-mail:'+teamId+':'+configVersion+':'+memberId;
+          const previous=readPrivate(key)??[];
+          if(!observed) return previous;
+          const now=new Date().toISOString();
+          const fresh=observed.map(row=>({...row,observedAt:now}));
+          const ids=new Set(fresh.map(row=>row.id));
+          const merged=[...fresh,...previous.filter(row=>!ids.has(row.id))].slice(0,100);
+          putPrivate(key,merged);
+          return merged;
         });
       },
       recordBotRole(teamId,memberId,version,role,previousState) {
