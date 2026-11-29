@@ -35,14 +35,14 @@ export function stockBotPanel({host, cli, profile, openStore = openTeamStore}) {
   async function focused() {
     const focus = await host.call('workspace.readContext');
     if (!focus?.workspaceId) throw Error('Select a project in Orca first.');
-    const listed = (await host.call('workspace.list',{})).workspaces.find(row=>row.id===focus.workspaceId);
-    if (!listed || listed.hostId && listed.hostId!=='local' || !isAbsolute(listed.path)) throw Error('Select a local project for the team roster.');
-    const selector = /^(identity:|folder:)/.test(listed.id) ? listed.id : 'id:'+listed.id;
+    const selectedId=focus.workspaceId;
+    const selector = /^(identity:|folder:)/.test(selectedId) ? selectedId : 'id:'+selectedId;
     const {worktree} = await cli(['worktree','show','--worktree',selector,'--environment','local']);
-    if (!worktree || worktree.path!==listed.path || (worktree.hostId??worktree.identity?.executionHostId)!=='local') throw Error('The selected workspace or execution host changed.');
+    const observedId=selectedId.startsWith('identity:') ? 'identity:'+worktree?.identity?.key : worktree?.id;
+    if (!worktree || observedId!==selectedId || !isAbsolute(worktree.path) || (worktree.hostId??worktree.identity?.executionHostId)!=='local') throw Error('The selected workspace or execution host changed.');
     const workspaceKey = createHash('sha256').update(JSON.stringify([worktree.id,'local'])).digest('hex');
-    const scope = {workspaceId:worktree.id,executionHostId:'local',kind:listed.kind==='folder'?'folder':'git',displayName:listed.name,branch:listed.branch??'',workspaceKey};
-    return {scope, root:await projectRoot(worktree,scope), focus:listed.id};
+    const scope = {workspaceId:worktree.id,executionHostId:'local',kind:worktree.id.startsWith('folder:')?'folder':'git',displayName:focus.displayName||worktree.displayName||'Workspace',branch:focus.branch??'',workspaceKey};
+    return {scope, root:await projectRoot(worktree,scope), focus:selectedId};
   }
   function verifySelections(bots) {
     for (const bot of bots.filter(Boolean)) {

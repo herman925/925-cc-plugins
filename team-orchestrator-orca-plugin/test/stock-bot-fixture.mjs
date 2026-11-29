@@ -17,7 +17,7 @@ export async function stockFixture(){
     commands.push(args);
     const server=args.at(-1)==='pair';
     if(args[0]==='environment')return {environments:[{id:'pair',name:'Remote',pairingRevision}]};
-    if(args[0]==='worktree'&&args[1]==='show')return {worktree:{id:'folder:test',hostId:'local',path:project}};
+    if(args[0]==='worktree'&&args[1]==='show')return {worktree:{id:'folder:test',identity:{key:'current'},hostId:'local',path:project}};
     if(args[0]==='worktree')return {installationId:server?remote:local};
     if(args[1]==='list')return {bots:[{id:'bot',name:ravenName},{id:'second',name:'Finch'}]};
     if(args[1]==='chats')return {chats:[{id:'chat-'+args[3],title:'Pinned',home:true,closed:false}]};
