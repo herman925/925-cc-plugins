@@ -34,4 +34,3 @@ export async function stockBotMail(team,member,readInbox) {
   }
   return {rows,detail:['Latest 100 messages per chat. Stock CLI observations do not attest owner acceptance.',...issues].join(' ')};
 }
-

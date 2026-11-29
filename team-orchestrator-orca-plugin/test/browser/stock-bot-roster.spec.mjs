@@ -41,4 +41,3 @@ test('public plugin panel creates, starts and reopens a pinned bot roster throug
     await expect(page.locator('[data-bot-seat]').nth(1).locator('option:checked')).toContainText('Raven · Remote');
   } finally {await fixture.close();}
 });
-

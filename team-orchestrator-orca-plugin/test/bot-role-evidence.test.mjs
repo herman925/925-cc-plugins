@@ -89,4 +89,3 @@ test('a reverse route cannot pin a non-Home chat or send new mail to a managed a
   assert.deepEqual(mailRoute(listening,manager,'desk',{}),{resolveEnvironmentFor:'desk',botId:'head',chatId:'head',afterResolutionArgs:['--to','bot:head','--chat','head']});
   assert.deepEqual(mailRoute(server,child,'desk',{}).args,['--on-client','desk','--to','bot:worker']);
 });
-

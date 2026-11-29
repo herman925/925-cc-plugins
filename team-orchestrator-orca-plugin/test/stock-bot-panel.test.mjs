@@ -57,4 +57,3 @@ test('public panel persists a mixed-host roster, role handoff, membership edits 
   await assert.rejects(reopened({op:'openBot',params:{...seat,memberId:worker.id,configVersion:3}}),/unavailable/);
   assert.ok(commands.every(args=>!args.includes('send')&&!args.includes('launch')));
 });
-

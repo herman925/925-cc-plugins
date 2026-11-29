@@ -119,4 +119,3 @@ export function stockBotPanel({host, cli, profile, openStore = openTeamStore}) {
     return {status:'owner-handoff',brief:botRoleBrief(team,member,current.localHostId,{},true),head:!member.boss,destination:binding.bot.hostName+' / '+binding.bot.name+' / '+binding.chatName,chatId:binding.bot.chatId};
   };
 }
-

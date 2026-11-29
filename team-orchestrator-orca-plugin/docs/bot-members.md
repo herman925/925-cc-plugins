@@ -35,4 +35,3 @@ The pinned Orca 1.4.280 source defines the public panel request, desktop worker 
 | Compatibility adapter | The pinned older host fixtures cover the existing native agent-team contract. The newer bot mail methods are feature-detected and exercised with host fixtures. Running those fixtures does not establish that any pinned older build implements the newer methods. |
 
 Native mailbox inspection is bounded to the latest 100 entries per seat. The native adapter retains up to 100 dated observations per seat and configuration. If the host disconnects, Check mail labels the prior observations. Expired native evidence can leave a new or conflicting result unverified. Keep the original native request and result IDs in the task and the Head’s owner-facing summary.
-
