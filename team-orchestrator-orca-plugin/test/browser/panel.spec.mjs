@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {panel,launchTeam,snapshot} from './helpers.mjs';
+import {panel,launchTeam,snapshot,managedLaunchWait} from './helpers.mjs';
 
 test('Roster contains only launched teams and member monitoring; creation belongs to New team',async({page})=>{
  await page.goto('/');const ui=panel(page);await expect(ui.getByRole('heading',{name:'No teams in this project'})).toBeVisible();await expect(ui.getByRole('button',{name:/Squad/})).toHaveCount(0);
@@ -69,7 +69,8 @@ test('member names and vertical tree nodes open exact sessions through refresh a
   expect(nodes[1].x).toBeGreaterThan(nodes[0].x);
   for(let i=2;i<nodes.length;i++){expect(nodes[i].x).toBe(nodes[1].x);expect(nodes[i].y).toBeGreaterThan(nodes[i-1].y);}
   await expect(panel(page).getByRole('button',{name:'Open supervisor',exact:true})).toHaveCount(0);
-  await expect(panel(page).locator('.team-card button')).toHaveCount(4);
+  await expect(panel(page).locator('.team-card button.member-name')).toHaveCount(4);
+  await expect(panel(page).getByRole('button',{name:'Edit roster'})).toHaveCount(1);
   for(const name of ['Role and preferences','Session controls and diagnostics','Save role','Save preferences','Pause new assignments'])await expect(panel(page).getByText(name,{exact:true})).toHaveCount(0);
  };
  const opens=await page.evaluate(()=>bridgeCalls.filter(c=>c.params?.teamWorker?.args?.op==='openMember').map(c=>c.params.teamWorker.args.params));
@@ -168,7 +169,7 @@ test('a missing current project prevents saving or launching against the previou
 
 test('more than one lead saves and launches a three-level team with exactly one head',async({page})=>{
  await page.goto('/');const ui=panel(page);await ui.getByRole('button',{name:'Add team',exact:true}).click();await expect(ui.getByRole('button',{name:'Launch team',exact:true})).toBeEnabled();
- await ui.getByLabel('Leads',{exact:true}).selectOption('2');await ui.getByLabel('Lead name',{exact:true}).fill('UI, Dev');await ui.getByLabel('Workers per lead',{exact:true}).selectOption('1');await ui.getByRole('button',{name:'Launch team',exact:true}).click();await expect(ui.locator('.roster tbody tr')).toHaveCount(5,{timeout:55000});
+ await ui.getByLabel('Leads',{exact:true}).selectOption('2');await ui.getByLabel('Lead name',{exact:true}).fill('UI, Dev');await ui.getByLabel('Workers per lead',{exact:true}).selectOption('1');await ui.getByRole('button',{name:'Launch team',exact:true}).click();await expect(ui.locator('.roster tbody tr')).toHaveCount(5,managedLaunchWait());
  const team=(await snapshot(page)).teams[0];expect(team.configuration).toMatchObject({levels:3,leadCount:2,workersPerLead:1});expect(team.members.filter(m=>m.role==='head')).toHaveLength(1);const leads=team.members.filter(m=>m.role==='lead');expect(leads).toHaveLength(2);for(const lead of leads)expect(team.members.filter(m=>m.boss===lead.id)).toHaveLength(1);expect(Object.keys(team.launch.members)).toHaveLength(5);
  expect(leads.map(m=>m.name)).toEqual(['UI','Dev']);expect(team.configuration.leadNames).toBe('UI, Dev');
  expect(team.members.filter(m=>m.role==='worker').map(m=>m.name)).toEqual(['UI-Worker-1','Dev-Worker-1']);

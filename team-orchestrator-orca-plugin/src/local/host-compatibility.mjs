@@ -45,8 +45,10 @@ export async function inspectEvidenceSchemas(userData) {
     try{
       db=new DatabaseSync(path,{readOnly:true});db.exec('BEGIN');
       const version=db.prepare('PRAGMA user_version').get().user_version;
-      if(version!==spec.version)reject('evidence_schema_incompatible',`${spec.file} uses schema ${version}; this plugin reads schema ${spec.version}. Update the plugin; do not reset the database.`);
-      for(const [table,required] of Object.entries(spec.tables)){
+      const botMail=spec.file==='orchestration.db' && version===52;
+      if(version!==spec.version && !botMail)reject('evidence_schema_incompatible',`${spec.file} uses unsupported schema ${version}. Update the plugin; do not reset the database.`);
+      const tables=botMail?{...spec.tables,messages:[...spec.tables.messages,'reply_to','to_handle'],peer_questions_out:['message_id','conversation_id','environment_id','peer_fingerprint','asker'],peer_mail_messages:['message_id','conversation_id','remote_party'],peer_mail_conversations:['conversation_id','role','environment_id','peer_fingerprint'],federation_relay_items:['dispatch_id','direction','kind','message_id','payload']}:spec.tables;
+      for(const [table,required] of Object.entries(tables)){
         const columns=db.prepare(`PRAGMA table_info(${table})`).all().map(c=>c.name);
         if(required.some(column=>!columns.includes(column)))reject('evidence_schema_incompatible',`${spec.file} has an incompatible ${table} table. Existing data was preserved.`);
       }
