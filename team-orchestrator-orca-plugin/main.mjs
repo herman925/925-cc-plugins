@@ -3835,6 +3835,7 @@ function stockBotPanel({ host, cli, profile, openStore: openStore2 = openTeamSto
     if (typeof profile !== "string" || !isAbsolute7(profile)) throw Error("The stock Orca worker did not supply its active profile.");
     if (op === "ping") return { ...typeof nonce === "string" ? { nonce } : {}, ready: true, platform: process.platform, workerPid: process.pid, stockRoster: true, detail: "Public Orca roster and native CLI" };
     const { scope, root, focus } = await focused();
+    if (op === "botSettingsTarget" && params.workspaceKey !== scope.workspaceKey) throw Error("The active workspace changed. Reopen the roster.");
     const authority2 = async () => {
       if ((await host.call("workspace.readContext"))?.workspaceId !== focus) throw Error("The active workspace changed. Reopen the roster.");
     };
@@ -3851,11 +3852,12 @@ function stockBotPanel({ host, cli, profile, openStore: openStore2 = openTeamSto
       return discovered;
     }
     if (op === "capabilities") return { workspaceKey: scope.workspaceKey, executionHostId: "local", connection: "connected", observedAt: Date.now(), agents: {}, session: { status: "missing" } };
-    if ((op === "load" || op === "rosterStatus") && !stores.has(root)) {
+    if ((op === "load" || op === "rosterStatus" || op === "botSettingsTarget") && !stores.has(root)) {
       try {
         await lstat2(join6(root, ".orca", "team-orchestrator", "team.sqlite"));
       } catch (error) {
         if (error.code !== "ENOENT") throw error;
+        if (op === "botSettingsTarget") throw Error("This operation needs a current bot seat.");
         return { workspaceKey: scope.workspaceKey, value: emptyTeamState(), telemetry: { members: {}, observedAt: null } };
       }
     }
@@ -3889,7 +3891,6 @@ function stockBotPanel({ host, cli, profile, openStore: openStore2 = openTeamSto
     const member = team?.members.find((row) => row.id === params.memberId);
     if (!member?.bot || team.configVersion !== params.configVersion) throw Error("This operation needs a current bot seat. Managed sessions use the native adapter.");
     if (op === "botSettingsTarget") {
-      if (params.workspaceKey !== scope.workspaceKey) throw Error("The active workspace changed. Reopen the roster.");
       const { route, botId, hostId, environmentId, pairingRevision } = member.bot;
       if (route === "client") throw Error("Open Settings on the bot\u2019s computer. A listening client cannot be opened from this Orca desktop.");
       await authority2();
