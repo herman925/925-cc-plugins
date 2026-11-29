@@ -57,3 +57,28 @@ test('public panel persists a mixed-host roster, role handoff, membership edits 
   await assert.rejects(reopened({op:'openBot',params:{...seat,memberId:worker.id,configVersion:3}}),/unavailable/);
   assert.ok(commands.every(args=>!args.includes('send')&&!args.includes('launch')));
 });
+
+test('Settings navigation resolves the current saved seat without names, chats or caller-supplied bot identity',async t=>{
+  const fixture=await stockFixture();
+  t.after(fixture.close);
+  const run=fixture.panel();
+  const scope=await run({op:'context'});
+  const {bots}=await run({op:'discoverBots'});
+  const [local,paired]=[fixture.local,fixture.remote].map(host=>bots.find(row=>row.bot.hostId===host&&row.bot.botId==='bot').bot);
+  const form={...DEFAULT_FORM,name:'Crew',structure:'team',levels:2,fan:1,bots:{'member-1':local,'member-2':paired}};
+  const {value}=await run({op:'createTeam',params:{form,selectionToken:scope.selectionToken,expectedRevision:0,requestId:randomUUID()}});
+  const [team]=value.teams;
+  const resolve=(member,changes)=>run({op:'botSettingsTarget',params:{teamId:team.id,memberId:member.id,configVersion:team.configVersion,workspaceKey:scope.workspaceKey,...changes}});
+
+  fixture.rename('Nightjar');
+  fixture.commands.length=0;
+  const target={workspaceId:'identity:current',botId:'bot'};
+  assert.deepEqual(await resolve(team.members[0],{botId:'second',installationId:fixture.remote}),{...target,installationId:fixture.local});
+  assert.deepEqual(await resolve(team.members[1]),{...target,installationId:fixture.remote,environmentId:'pair',pairingRevision:4});
+  assert.deepEqual(fixture.commands.map(args=>args.slice(0,2)),[['worktree','show'],['worktree','show']]);
+
+  await assert.rejects(resolve(team.members[0],{configVersion:0}),/current bot seat/);
+  await assert.rejects(resolve(team.members[0],{workspaceKey:'another'}),/active workspace changed/);
+  fixture.moveFocusAfterShow('identity:other');
+  await assert.rejects(resolve(team.members[0]),/active workspace changed/);
+});
