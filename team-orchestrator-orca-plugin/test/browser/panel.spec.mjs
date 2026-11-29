@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {panel,launchTeam,snapshot} from './helpers.mjs';
+import {panel,launchTeam,snapshot,managedLaunchWait} from './helpers.mjs';
 
 test('Roster contains only launched teams and member monitoring; creation belongs to New team',async({page})=>{
  await page.goto('/');const ui=panel(page);await expect(ui.getByRole('heading',{name:'No teams in this project'})).toBeVisible();await expect(ui.getByRole('button',{name:/Squad/})).toHaveCount(0);
@@ -169,7 +169,7 @@ test('a missing current project prevents saving or launching against the previou
 
 test('more than one lead saves and launches a three-level team with exactly one head',async({page})=>{
  await page.goto('/');const ui=panel(page);await ui.getByRole('button',{name:'Add team',exact:true}).click();await expect(ui.getByRole('button',{name:'Launch team',exact:true})).toBeEnabled();
- await ui.getByLabel('Leads',{exact:true}).selectOption('2');await ui.getByLabel('Lead name',{exact:true}).fill('UI, Dev');await ui.getByLabel('Workers per lead',{exact:true}).selectOption('1');await ui.getByRole('button',{name:'Launch team',exact:true}).click();await expect(ui.locator('.roster tbody tr')).toHaveCount(5,{timeout:55000});
+ await ui.getByLabel('Leads',{exact:true}).selectOption('2');await ui.getByLabel('Lead name',{exact:true}).fill('UI, Dev');await ui.getByLabel('Workers per lead',{exact:true}).selectOption('1');await ui.getByRole('button',{name:'Launch team',exact:true}).click();await expect(ui.locator('.roster tbody tr')).toHaveCount(5,managedLaunchWait());
  const team=(await snapshot(page)).teams[0];expect(team.configuration).toMatchObject({levels:3,leadCount:2,workersPerLead:1});expect(team.members.filter(m=>m.role==='head')).toHaveLength(1);const leads=team.members.filter(m=>m.role==='lead');expect(leads).toHaveLength(2);for(const lead of leads)expect(team.members.filter(m=>m.boss===lead.id)).toHaveLength(1);expect(Object.keys(team.launch.members)).toHaveLength(5);
  expect(leads.map(m=>m.name)).toEqual(['UI','Dev']);expect(team.configuration.leadNames).toBe('UI, Dev');
  expect(team.members.filter(m=>m.role==='worker').map(m=>m.name)).toEqual(['UI-Worker-1','Dev-Worker-1']);
