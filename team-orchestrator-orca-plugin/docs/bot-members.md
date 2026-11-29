@@ -31,7 +31,21 @@ The pinned Orca 1.4.280 source defines the public panel request, desktop worker 
 | --- | --- |
 | Local and server Worker, Lead and Head | Two Playwright scenarios use the real New team, Edit roster, preparation, reopen and Check mail operations with scripted native hosts and disposable bots. Each hierarchy contains both hosts, delegates two levels and produces independently linked direct-manager replies. |
 | Public worker and CLI | A Playwright scenario exercises the public panel, registered handler, project store, discovery, owner handoff and reopen. With the owner-approved isolated dev plugin on Windows 1.4.280, Orca rendered the real panel. Its public handler discovered 3 local bots with 11 open chats and 1 paired-server bot with 1 chat. No listening-client advertisement was returned. |
-| Provider-backed role acceptance | Requires disposable local and remote bots and a listening client for reverse-route delivery. The native create offer must originate in a bot chat on the intended host, and the owner must press Create bot. An ordinary dispatched worker cannot present the offer. No active owner chat was used as a test recipient. |
+| Live roster persistence | The Windows public panel handler saved and reopened six isolated teams with pinned local and paired Home chats. Edit roster moved the VPS bot from Lead to Worker. The role revisions advanced, the unchanged Head retained its revision, and the independent membership in another team remained intact. |
 | Compatibility adapter | The pinned older host fixtures cover the existing native agent-team contract. The newer bot mail methods are feature-detected and exercised with host fixtures. Running those fixtures does not establish that any pinned older build implements the newer methods. |
 
 Native mailbox inspection is bounded to the latest 100 entries per seat. The native adapter retains up to 100 dated observations per seat and configuration. If the host disconnects, Check mail labels the prior observations. Expired native evidence can leave a new or conflicting result unverified. Keep the original native request and result IDs in the task and the Head’s owner-facing summary.
+
+
+### Live Windows and VPS role checks
+
+The owner created one disposable bot per host. A QA worker used its own native identity to relay the role briefs returned by the public panel. Each bot answered in its selected Home chat. The stock host requires this handoff. The two bots represented distinct native actors.
+
+| Seat | Observed behavior |
+| --- | --- |
+| Windows Head and VPS Worker | The Head sent assignment `msg_be1c69a8491e`. The Worker verified its pinned chat, then received a native decline for its separate supervisor-confirmation question. It returned the blocker on the original assignment as `msg_3fa3ba511d43`. Check mail linked the two IDs and left review unverified. The Head raised a decision in its QA Home. |
+| VPS Head and Windows Worker | The Head found the Windows client but could not find the enrolled bot in its advertised recipients. It reported that to the QA relay and raised an owner decision. The Windows Worker independently verified its seat and confirmed that its mailbox contained no assignment for this team. |
+| Windows Lead | The Lead verified its selected chat, its one VPS direct report, the pairing revision and the absence of a bound native manager session. It withheld delegation until it receives an authenticated parent assignment. |
+| VPS Lead | The Lead verified its chat, its direct report and the missing manager address. The Windows Worker was absent from the advertised recipient list. |
+
+These attempts establish native assignment delivery, an original-ID cross-host blocker reply, role-specific routing checks and owner escalation. They produced no accepted work or owner acceptance. A live three-person Head → Lead → Worker chain also requires a third enrolled actor. The isolated browser tests cover that full chain and exact-result reviews in both directions.

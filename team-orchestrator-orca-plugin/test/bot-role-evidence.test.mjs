@@ -45,8 +45,12 @@ test('public mailbox shows the exact linked review while withholding native acce
   const boxes={worker:[assignment,decision],head:[result,review]};
   const read=async target=>boxes[target.botId];
   assert.equal((await stockBotMail(team,manager,read)).rows[0].state,'Manager replied REWORK; native outcome unverified');
+  assert.equal((await stockBotMail(team,manager,read)).rows[0].reviewId,decision.id);
+  result.body='BLOCKED: the manager is not advertised';
+  assert.deepEqual((await stockBotMail(team,manager,read)).rows[0],{id:assignment.id,state:'Linked reply reports a blocker',resultId:result.id,reviewId:null});
+  result.body='Reviewed file';
   decision.from_handle=address('sibling');
-  assert.equal((await stockBotMail(team,manager,read)).rows[0].state,'Linked result in manager inbox; review unverified');
+  assert.equal((await stockBotMail(team,manager,read)).rows[0].state,'Linked reply in manager inbox; review unverified');
 });
 
 test('role recovery checks the original chat and message ID after an ambiguous native send',async()=>{

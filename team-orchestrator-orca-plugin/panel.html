@@ -1005,7 +1005,7 @@ button.org-node:hover:not(:disabled) { border-color:var(--cyan); background:var(
   function botStatus(team, member) {
     const role = team.botRoles?.[member.id], current = role?.configVersion === team.configVersion;
     const state2 = stock ? "Readiness unknown" : member.bot.route === "client" ? "Client admission required" : !current ? "Role awaiting preparation" : role.state === "submitted" ? "Role delivery unknown" : role.state === "rejected" ? "Role delivery rejected" : "Role message recorded";
-    const details = activity?.memberId === member.id ? `<p>${escape(activity.detail ?? "")}${activity.rows.map((row) => `<br>${escape(row.state)} \xB7 ${escape(row.id)}${row.observedAt ? " \xB7 " + escape(new Date(row.observedAt).toLocaleString()) : ""}`).join("")}</p>` : "";
+    const details = activity?.memberId === member.id ? `<p>${escape(activity.detail ?? "")}${activity.rows.map((row) => `<br>${escape(row.state)} \xB7 Assignment ${escape(row.id)}${row.resultId ? " \xB7 Reply " + escape(row.resultId) : ""}${row.reviewId ? " \xB7 Review " + escape(row.reviewId) : ""}${row.observedAt ? " \xB7 " + escape(new Date(row.observedAt).toLocaleString()) : ""}`).join("")}</p>` : "";
     return escape(state2) + " " + button("Check mail", "bot-activity", `data-team="${team.id}" data-member="${member.id}"`, "small") + details;
   }
   function roster() {

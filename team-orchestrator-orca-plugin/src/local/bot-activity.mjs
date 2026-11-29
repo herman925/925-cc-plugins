@@ -9,6 +9,9 @@ export function answerFor(messages, request) {
   });
   return answers.length===1 ? answers[0] : null;
 }
+export function reportsBlocker(answer) {
+  return /^BLOCKED(?:\s|:|$)/i.test(answer?.body?.trim() ?? '');
+}
 export async function botActivity(host,team,member,addresses,verifyPeer) {
   const parent=team.members.find(row=>row.id===member.boss);
   const cache=new Map();
@@ -30,7 +33,7 @@ export async function botActivity(host,team,member,addresses,verifyPeer) {
     if(receiver.managed) {
       if(asker.route.route!=='local') return {state:'managed reply route unverified'};
       const answer=await verifyPeer({managed:true,requestId:request.id,asker:asker.address,receiver:receiver.address});
-      return answer ? {state:'result received; direct review pending',answer} : {state:'managed reply unverified'};
+      return answer ? {state:'reply received; direct review pending',answer} : {state:'managed reply unverified'};
     }
     const native=await host.call(receiver.route,'bots.request.outcome',{messageId:request.id});
     if(![receiver.session,receiver.route.chatId].includes(native?.chatId) || !native?.chatId) return null;
@@ -46,7 +49,7 @@ export async function botActivity(host,team,member,addresses,verifyPeer) {
         if(returned.outcome!=='answered' || returned.answer!==answer.body || !returned.mailIds?.includes(answer.id))return {state:'client reply awaiting verified return'};
       }
     } else if(request.from_handle!==asker.address || answer.from_handle!==receiver.address || !native.mailIds?.includes(answer.id) || native.answer!==answer.body) return {state:'mail authorship unverified'};
-    return {state:'result received; direct review pending',answer};
+    return {state:'reply received; direct review pending',answer};
   }
   const rows=[];
   for(const child of [...(parent?[member]:[]),...team.members.filter(row=>row.boss===member.id)]) {
@@ -61,6 +64,7 @@ export async function botActivity(host,team,member,addresses,verifyPeer) {
       let state=observation.state, reviewId=null;
       const sameAttempt=candidates.filter(row=>row.subject===request.subject);
       if(sameAttempt.length>1) state='duplicate assignment; review withheld';
+      else if(reportsBlocker(observation.answer)) state='Direct report reported a blocker';
       else if(observation.answer) {
         const reviews=supervisor.messages.filter(row=>row.type==='question' && row.subject===prefix+'review/'+request.id);
         if(reviews.length===1) {

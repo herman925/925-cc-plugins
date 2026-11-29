@@ -166,7 +166,7 @@ function launchControls() {
 function botStatus(team,member) {
   const role=team.botRoles?.[member.id], current=role?.configVersion===team.configVersion;
   const state=stock?'Readiness unknown':member.bot.route==='client'?'Client admission required':!current?'Role awaiting preparation':role.state==='submitted'?'Role delivery unknown':role.state==='rejected'?'Role delivery rejected':'Role message recorded';
-  const details=activity?.memberId===member.id ? `<p>${escape(activity.detail??'')}${activity.rows.map(row=>`<br>${escape(row.state)} · ${escape(row.id)}${row.observedAt?' · '+escape(new Date(row.observedAt).toLocaleString()):''}`).join('')}</p>` : '';
+  const details=activity?.memberId===member.id ? `<p>${escape(activity.detail??'')}${activity.rows.map(row=>`<br>${escape(row.state)} · Assignment ${escape(row.id)}${row.resultId?' · Reply '+escape(row.resultId):''}${row.reviewId?' · Review '+escape(row.reviewId):''}${row.observedAt?' · '+escape(new Date(row.observedAt).toLocaleString()):''}`).join('')}</p>` : '';
   return escape(state)+' '+button('Check mail','bot-activity',`data-team="${team.id}" data-member="${member.id}"`,'small')+details;
 }
 function roster() {
