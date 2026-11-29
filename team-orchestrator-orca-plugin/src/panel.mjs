@@ -55,7 +55,7 @@ let catalog={bots:[],issues:[]}, editRoster=null, activity=null, roleHandoff=nul
 function seatSelect(member, selected) {
   const current=selected && botKey(selected);
   const entry=catalog.bots.find(row=>botKey(row.bot)===current);
-  return `<label class="field">${escape(member.name)} · ${label(member.role)}<select data-bot-seat="${escape(member.id)}"><option value="" ${selected?'':'selected'}>${stock && view==='new'?'Choose a bot':'Managed agent'}</option>${selected&&!entry?`<option value="saved" selected>${escape(selected.name)} · ${escape(selected.hostName)} (saved)</option>`:''}${catalog.bots.map(({bot,chatName,paused},i)=>`<option value="${i}" ${botKey(bot)===current?'selected':''} ${paused?'disabled':''}>${escape(bot.name)} · ${escape(bot.hostName)} · ${escape(chatName)}${paused?' (paused)':''}</option>`).join('')}</select></label>`;
+  return `<label class="field">${escape(member.name)} · ${label(member.role)}<select data-bot-seat="${escape(member.id)}"><option value="" ${selected?'':'selected'}>${stock?'Managed agent (needs native adapter)':'Managed agent'}</option>${selected&&!entry?`<option value="saved" selected>${escape(selected.name)} · ${escape(selected.hostName)} (saved)</option>`:''}${catalog.bots.map(({bot,chatName,paused},i)=>`<option value="${i}" ${botKey(bot)===current?'selected':''} ${paused?'disabled':''}>${escape(bot.name)} · ${escape(bot.hostName)} · ${escape(chatName)}${paused?' (paused)':''}</option>`).join('')}</select></label>`;
 }
 function botOptions() {
   return button('Find Orca bots','discover-bots','','small')+catalog.issues.map(issue=>`<p class="validation">${escape(issue)}</p>`).join('');
@@ -150,17 +150,17 @@ function formView() {
     ${stock?'':`<section class="section"><h2><span>②</span> CLI, model and effort per level</h2><p class="subtle">Default inherits your agent configuration.</p><div class="table-scroll"><table class="models"><thead><tr><th>Level</th><th>CLI</th><th>Model</th><th>Effort</th></tr></thead><tbody>${configRows()}</tbody></table></div>${capabilityNotice(workspace)}${button('Refresh models', 'refresh-capabilities', capabilitiesLoading || !workspace?.selectionToken ? 'disabled' : '', 'small')}</section>`}
     <section class="section"><details><summary>Orca bot seats</summary>${botOptions()}<div id="bot-seats">${newBotSeats()}</div></details></section>
     <section class="section"><h2><span>③</span> Organisation preview</h2><div id="preview">${preview()}</div></section>
-    ${state.teams.some(t=>!t.launch && !hasBots(t))?`<details><summary>Unstarted teams</summary>${state.teams.filter(t=>!t.launch && !hasBots(t)).map(t=>button('Launch @'+escape(t.name),'launch-existing',`data-team="${state.teams.indexOf(t)}"`,'small')).join('')}</details>`:''}${projectSummary()}${launchControls()}<div class="actions">${button('Launch team', 'create', creationDisabled() ? 'disabled' : '', 'primary')}${button('Cancel', 'roster', '', 'secondary')}</div>`;
+    ${state.teams.some(t=>!t.launch && !hasBots(t))?`<details><summary>Unstarted teams</summary>${state.teams.filter(t=>!t.launch && !hasBots(t)).map(t=>button('Launch @'+escape(t.name),'launch-existing',`data-team="${state.teams.indexOf(t)}"`,'small')).join('')}</details>`:''}${projectSummary()}${launchControls()}<div class="actions">${button(stock?'Save roster':'Launch team', 'create', creationDisabled() ? 'disabled' : '', 'primary')}${button('Cancel', 'roster', '', 'secondary')}</div>`;
 }
 function creationDisabled() {
-  if(stock){try {if(planTeam(form).members.some(row=>!row.bot))return true;} catch{return true;}}
+  if(stock){try {if(!planTeam(form).members.some(row=>row.bot))return true;} catch{return true;}}
   return busy || capabilitiesLoading || !loaded || !storageAvailable || !workspace?.selectionToken || Boolean(targetError) || Boolean(leadNameIssue(form)) || (!form.bots && Boolean(sessionIssue(capabilityViews.get(workspace?.workspaceKey), { requireFresh: false })));
 }
 function projectSummary() {
   return `<p class="subtle" aria-label="Current project">Project: ${escape(workspace?.displayName || 'No project selected')}</p>${targetError ? `<p class="validation" role="alert">${escape(targetError)}</p>` : ''}`;
 }
 function launchControls() {
-  if(stock) return '<p class="subtle">Choose a bot for every seat. After saving, apply the Head’s brief in its selected Orca chat.</p>';
+  if(stock) return '<p class="subtle">Choose at least one bot. Managed seats need the native adapter. If the Head is a bot, save the roster and apply its brief in the selected chat.</p>';
   return `<p class="subtle">All members start with their saved roles. Give assignments in the highest supervisor’s session.</p>`;
 }
 function botStatus(team,member) {
@@ -230,7 +230,7 @@ async function refreshTargets() {
     const current = await call('workspace.readContext', {});
     if (request !== contextRequest) return null;
     workspace = current;
-    targetError = !workspace ? 'Open a project in Orca to launch a team.' : workspace.nativeAgentLaunch !== true ? 'The execution host is not ready. Check the connection in Settings.' : '';
+    targetError = !workspace ? 'Open a project in Orca to launch a team.' : workspace.nativeAgentLaunch !== true && workspace.botRoster!==true ? 'The execution host is not ready. Check the connection in Settings.' : '';
   } catch (error) { if (request !== contextRequest) return null; workspace = null; targetError = error.message; }
   return workspace;
 }
@@ -279,7 +279,7 @@ async function createCurrentTeam() {
   for (let i = draft.levels; i < 3; i++) { draft.models[i] = 'default'; draft.efforts[i] = 'default'; }
   busy = true; problem = ''; message = ''; clearTimeout(capabilityRetryTimer); render();
   try {
-    const managed=planTeam(draft).members.filter(row=>!row.bot);
+    const managed=stock?[]:planTeam(draft).members.filter(row=>!row.bot);
     const scope = await refreshTargets();
     if (!scope?.selectionToken || targetError) throw Error(targetError || 'Open a project in Orca to launch a team.');
     // Fresh launch admission is separate from the frozen form catalog. Never clear
@@ -314,6 +314,10 @@ async function submit(action, params, request) {
 }
 async function launchTeam(index) {
   const team = state.teams[index];
+  if(stock && !team.members.find(member=>!member.boss)?.bot) {
+    message='Roster saved. Its managed Head requires the native adapter. Select a bot seat to inspect its role.';
+    return;
+  }
   const planned=initialMembers(team);
   const members = stock && hasBots(team) ? team.members.filter(member=>!member.boss) : team.members.filter(member=>member.bot || planned.includes(member));
   if(hasBots(team)) members.sort((a,b)=>Number(Boolean(a.bot))-Number(Boolean(b.bot)) || b.level-a.level);

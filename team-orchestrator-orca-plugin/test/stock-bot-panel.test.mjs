@@ -48,6 +48,11 @@ test('public panel persists a mixed-host roster, role handoff, membership edits 
   const refreshed=(await reopened({op:'updateBotRoster',params:{...edit,requestId:randomUUID(),expectedRevision:edited.revision,configVersion:2,changes:{[head.id]:binding}}})).value.teams[0];
   assert.equal(refreshed.members[0].roleVersion,head.roleVersion);
   assert.equal(refreshed.members[0].bot.name,'Nightjar');
+  const mixedForm={...form,name:'Retained agent seat',bots:{'member-1':binding}};
+  const mixed=(await run({op:'createTeam',params:{...create.params,form:mixedForm,expectedRevision:(await run({op:'load'})).value.revision,requestId:randomUUID()}})).value.teams.at(-1);
+  assert.equal(mixed.members[1].bot,undefined);
+  assert.equal(mixed.launch,undefined);
+  assert.match((await run({op:'openBot',params:{teamId:mixed.id,memberId:mixed.members[0].id,configVersion:1}})).brief,/no verified mail address/);
   fixture.rePair();
   await assert.rejects(reopened({op:'openBot',params:{...seat,memberId:worker.id,configVersion:3}}),/unavailable/);
   assert.ok(commands.every(args=>!args.includes('send')&&!args.includes('launch')));

@@ -3831,7 +3831,7 @@ function stockBotPanel({ host, cli, profile, openStore: openStore2 = openTeamSto
       const selectionToken = randomUUID11();
       if (selections.size >= 128) selections.delete(selections.keys().next().value);
       selections.set(selectionToken, scope.workspaceKey);
-      return { workspaceKey: scope.workspaceKey, displayName: scope.displayName, executionHostId: "local", nativeAgentLaunch: true, selectionToken };
+      return { workspaceKey: scope.workspaceKey, displayName: scope.displayName, executionHostId: "local", nativeAgentLaunch: false, botRoster: true, selectionToken };
     }
     if (op === "discoverBots") {
       const discovered = await adapter.discover();
@@ -3863,7 +3863,7 @@ function stockBotPanel({ host, cli, profile, openStore: openStore2 = openTeamSto
       const replay = store.replay(op, params);
       let snapshot = replay;
       if (!snapshot) {
-        if (op === "createTeam" && (selections.get(params.selectionToken) !== scope.workspaceKey || planTeam(params.form).members.some((row) => !row.bot))) throw Error("Select a bot for every seat on this host. Managed agent launches require the compatible native adapter.");
+        if (op === "createTeam" && (selections.get(params.selectionToken) !== scope.workspaceKey || !planTeam(params.form).members.some((row) => row.bot))) throw Error("Select at least one bot on the current project. Managed agent launches require the compatible native adapter.");
         const bots = Object.values(op === "createTeam" ? params.form.bots : params.changes);
         if (bots.some(Boolean)) catalog = await adapter.discover();
         verifySelections(bots);

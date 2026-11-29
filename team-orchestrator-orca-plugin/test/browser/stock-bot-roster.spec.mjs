@@ -24,7 +24,7 @@ test('public plugin panel creates, starts and reopens a pinned bot roster throug
       const seat=seats.nth(i);
       await seat.selectOption(await seat.locator('option').filter({hasText:label}).getAttribute('value'));
     }
-    await page.getByRole('button',{name:'Launch team',exact:true}).click();
+    await page.getByRole('button',{name:'Save roster',exact:true}).click();
     await expect(page.getByRole('heading',{name:'Apply this role in Orca'})).toBeVisible();
     await expect(page.locator('textarea[readonly]')).toHaveValue(/assignmentRole/);
     await expect(page.locator('.roster')).toContainText('Readiness unknown');
