@@ -25,13 +25,26 @@ For local HTTP reads, use a secret-aware client. For example, with curl 8.3 or l
 curl -q --fail --silent --show-error --proto '=https' --max-time 20 \
   --variable '%WEBPAGE_REVIEW_TOKEN' \
   --expand-header 'Authorization: Bearer {{WEBPAGE_REVIEW_TOKEN}}' \
-  --output "$SESSION_OUTPUT" \
+  --output "$SESSION_OUTPUT" --write-out '%{http_code}\n' \
   'https://public-tools.hjc925.cloud/webpage-review/api/session'
 ```
 
-Set `SESSION_OUTPUT` to a file in a private temporary directory before running the example. Check for a successful HTTP response and session JSON before using the result. Do not print the full response.
+Set `SESSION_OUTPUT` to a file in a private temporary directory. Require HTTP `200` and the documented session JSON. Do not print the full response. For a reviewer attachment, use the same options with `/api/uploads/{id}` and a separate output file. Require HTTP `200` and check the file as described below.
 
-The admin panel is `/admin`. Admin GETs depend on the signed-in browser's gateway session cookie and account flag, not a reviewer bearer token, even if that token has the admin role. Use an authorized browser tool on the service origin. For example, use a same-origin browser `fetch` that rejects redirects. Before selection, request only project list metadata. Do not open a panel view that automatically loads threads or changes read state. Return only the fields needed for the review. Do not extract the cookie. If the available tools cannot keep admin reads within these limits, use an existing export.
+The admin panel is `/admin`. Admin GETs use the signed-in browser's gateway session cookie and account flag, never a reviewer bearer token. Run the request in an authorized tab already on the service origin, or use the documented install page on that origin as the tab. Do not load an admin view that automatically reads threads or changes read state. Use only paths from the table. For example, inside the browser:
+
+```js
+async function readReview(route) {
+  const base = 'https://public-tools.hjc925.cloud/webpage-review';
+  const response = await fetch(base + route, {
+    method: 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error'
+  });
+  if (response.status !== 200) throw new Error(`Webpage Review: HTTP ${response.status}`);
+  return response;
+}
+```
+
+Use `response.json()` for project, whitelist, and thread reads. Return only the fields needed for the review. For uploads, use `response.blob()` or save the response bytes through the local browser tool. Open a successfully decoded raster image in a local image reader or as a browser image preview, then inspect it visually. Do not navigate to an unvalidated file or render it as HTML. Do not extract the cookie or print the blob as text. If the browser cannot expose the bytes or a visual result, request an existing scoped ZIP.
 
 ## Interpret pages, threads and files
 
