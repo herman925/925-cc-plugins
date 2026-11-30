@@ -16,12 +16,13 @@ description: Read a Webpage Review (webpage-review) project's live pages, review
 
 | What is available | Use it for |
 | --- | --- |
+| `.secrets/webpage-review-token.json` in the current project | Load the selected project's token and verify its identity and role via `/api/session` before making any other review requests. |
 | An authorized Webpage Review export the user supplies | Markdown or JSON for the review; the ZIP for included files. Check that it covers the selected project and requested filters. An export is not a copy of the live page. |
-| A locally configured reviewer token | Identify the token's project, then make documented read requests. A token covers one project. |
-| A browser signed in as an authorized admin | List project choices and use project-scoped reads. A gateway session and the `webpage-review` account flag are both required. |
-| A browser with the reviewer extension | On an unrelated tab, the extension lists signed-in project names and addresses. Do not open a thread in the extension for a strictly read-only review: it can report a lost anchor, and the service tracks read state. Use the read API or a supplied export for threads. |
+| An authorized admin browser session the user explicitly asks you to use | List project choices and use project-scoped reads. A gateway session and the `webpage-review` account flag are both required. |
 
-Read [access and formats](references/access.md) for exact routes and file handling. Use an available, authorized browser tool for the live page and an image-capable tool for visual inspection. Use a service-specific connector only if its available tool definitions confirm authorized, project-scoped reads. Do not assume a dedicated connector exists. If no path has access, ask the user to sign in locally or supply a scoped export. Do not ask for secrets in chat.
+Use the current project folder, or the project folder the user specifies, for token lookup. If that folder is unclear, ask. Use a service-specific connector only if its tool definitions confirm authorized, project-scoped reads. If there is no usable access, offer to create or update the selected project's token file using masked local entry, or ask for that project's ZIP export. Explain where to mint the token using [access and formats](references/access.md). Wait for access before reading the review. Keep token values out of chat. Use desktop Computer Use only when the user explicitly requests it.
+
+Read [access and formats](references/access.md) for exact routes and file handling. Use an available, authorized browser tool for live page content and an image-capable tool for visual inspection.
 
 ## Collect and report evidence
 

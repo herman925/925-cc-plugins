@@ -2,6 +2,25 @@
 
 Sources: [Webpage Review guide](https://docs.hjc925.cloud/public-tools/webpage-review/) and [API guide](https://docs.hjc925.cloud/public-tools/webpage-review-api/). Check these guides if the service differs from this reference.
 
+## Set up a project token file
+
+An authorized admin opens the [Webpage Review admin panel](https://public-tools.hjc925.cloud/webpage-review/admin), selects the project, and mints a token for that project. The `reviewer` role is sufficient for this skill. A project ZIP export is an alternative that includes attachment bytes when available.
+
+Use `<project root>/.secrets/webpage-review-token.json`. If the user keeps multiple Webpage Review projects in one local folder, use `.secrets/webpage-review-token.<project-id>.json` when the selected project's verified ID is known. Use only the active project's file. Each file contains one token with these fields:
+
+```json
+{
+  "projectName": "Example project",
+  "projectId": "example-project-id",
+  "token": "<entered locally>",
+  "isAdmin": false
+}
+```
+
+If the file is missing, expired, or for a different project, offer setup or an export. Confirm the file location with the user if the project folder or intended credential is ambiguous. With the user's approval, use a local masked prompt (PowerShell `Read-Host -AsSecureString` or Python `getpass` in an interactive terminal) to accept the token. If no masked prompt is available, give the user the local file path and format so they can create it directly. Keep the token out of chat, shell history, environment variables, and command arguments.
+
+Before reading or writing a token file in a Git worktree, check the exact path with `git ls-files` and `git check-ignore`. Require an untracked, ignored path. If it is unignored, offer to add the exact relative path to the repository's local exclude before setup. Never read a tracked token file. Resolve both directory and file paths and require them to stay in the selected project's `.secrets` directory. Keep file access restricted to the local user. Before saving a newly entered token, call `/api/session`, verify that the project matches the user's choice, and populate the project fields and `isAdmin` from the response. Set `isAdmin` to whether `session.role` equals `admin`. Confirm before replacing an existing file.
+
 ## Read routes
 
 Prefix every route with `https://public-tools.hjc925.cloud/webpage-review`. Keep `/webpage-review` in the URL. Each `{id}` matches `[A-Za-z0-9_-]{1,64}`. Use IDs returned by the service or present in authorized evidence. A project ID, a thread ID, a ticket reference, and an upload ID are not interchangeable.
@@ -17,19 +36,9 @@ Prefix every route with `https://public-tools.hjc925.cloud/webpage-review`. Keep
 | Admin | `/admin/api/projects/{id}/threads` | Read threads for the selected project. Do not use the all-project thread list. |
 | Admin | `/admin/api/uploads/{id}` | Fetch a file linked to a comment in the selected project. Do not guess upload IDs. |
 
-Reviewer requests use `Authorization: Bearer <token>`. Verify the returned `project.id` before reading any threads or uploads. If it does not match the selection, stop. `401` means missing or unknown token; `403` means insufficient permission; `410` means revoked or expired. Ask for the applicable local access or an export, not for the token value. Do not retry without a change in access.
+Reviewer requests use `Authorization: Bearer <token>`. Parse the token file inside the same local process that sends the HTTP request. Pass the token to the HTTP client in memory and capture only the response data needed for the task. Disable redirects and request tracing. Require HTTP `200` and the documented session JSON. Verify the returned `project.id` against both the file and the project the user selected before reading any threads or uploads. Use the verified `session.role` and report any mismatch with the saved `isAdmin` value. A bearer token with role `admin` still belongs to one project and uses the `/api` routes. The `/admin/api` routes require the gateway session described below. Use only GET requests in both cases.
 
-For local HTTP reads, use a secret-aware client. For example, with curl 8.3 or later, this reads the session with a token already provisioned in the local `WEBPAGE_REVIEW_TOKEN` environment variable (an example name, not a service requirement). Save the response outside the repository and extract only the project and site fields you need. Do not enable tracing or follow redirects with the credential.
-
-```sh
-curl -q --fail --silent --show-error --proto '=https' --max-time 20 \
-  --variable '%WEBPAGE_REVIEW_TOKEN' \
-  --expand-header 'Authorization: Bearer {{WEBPAGE_REVIEW_TOKEN}}' \
-  --output "$SESSION_OUTPUT" --write-out '%{http_code}\n' \
-  'https://public-tools.hjc925.cloud/webpage-review/api/session'
-```
-
-Set `SESSION_OUTPUT` to a file in a private temporary directory. Require HTTP `200` and the documented session JSON. Do not print the full response. For a reviewer attachment, use the same options with `/api/uploads/{id}` and a separate output file. Require HTTP `200` and check the file as described below.
+`401` means a missing or unknown token, `403` means insufficient permission, and `410` means revoked or expired. Ask for updated local access or a project export and wait before retrying. When a download is needed, require HTTP `200`, save it in a private temporary location, and inspect it as described below.
 
 The admin panel is `/admin`. Admin GETs use the signed-in browser's gateway session cookie and account flag, never a reviewer bearer token. Run the request in an authorized tab already on the service origin, or use the documented install page on that origin as the tab. Do not load an admin view that automatically reads threads or changes read state. Use only paths from the table. For example, inside the browser:
 
