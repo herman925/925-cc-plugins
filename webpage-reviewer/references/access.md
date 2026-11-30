@@ -4,7 +4,7 @@ Sources: [Webpage Review guide](https://docs.hjc925.cloud/public-tools/webpage-r
 
 ## Set up a project token file
 
-An authorized admin opens the [Webpage Review admin panel](https://public-tools.hjc925.cloud/webpage-review/admin), selects the project, and mints a token for that project. The `reviewer` role is sufficient for this skill. A project ZIP export is an alternative that includes attachment bytes when available.
+An authorized admin opens the [Webpage Review admin panel](https://public-tools.hjc925.cloud/webpage-review/admin), selects the project, and mints a token for that project. Use the `reviewer` role for reads and ordinary review writes. Resolving, reopening, and deleting threads require the `admin` role. A project ZIP export is an alternative for reads that includes attachment bytes when available.
 
 Use `<project root>/.secrets/webpage-review-token.json`. If the user keeps multiple Webpage Review projects in one local folder, use `.secrets/webpage-review-token.<project-id>.json` when the selected project's verified ID is known. Use only the active project's file. Each file contains one token with these fields:
 
@@ -37,7 +37,7 @@ Prefix every route with `https://public-tools.hjc925.cloud/webpage-review`. Keep
 | Admin | `/admin/api/projects/{id}/threads` | Read threads for the selected project. Do not use the all-project thread list. |
 | Admin | `/admin/api/uploads/{id}` | Fetch a file linked to a comment in the selected project. Do not guess upload IDs. |
 
-Reviewer requests use `Authorization: Bearer <token>`. Parse the token file inside the same local process that sends the HTTP request. Pass the token to the HTTP client in memory and capture only the response data needed for the task. Disable redirects and request tracing. Require HTTP `200` and the documented session JSON. Verify the returned `project.id` against both the file and the project the user selected before reading any threads or uploads. Use the verified `session.role` and report any mismatch with the saved `isAdmin` value. A bearer token with role `admin` still belongs to one project and uses the `/api` routes. The `/admin/api` routes require the gateway session described below. Use only GET requests in both cases.
+Token requests use `Authorization: Bearer <token>`. Parse the token file inside the same local process that sends the HTTP request. Pass the token to the HTTP client in memory and capture only the response data needed for the task. Disable redirects and request tracing. Require HTTP `200` and the documented session JSON. Verify the returned `project.id` against both the file and the project the user selected before reading or changing review data. Use the verified `session.role` and report any mismatch with the saved `isAdmin` value. A bearer token with role `admin` still belongs to one project and uses the `/api` routes. For authorized changes, use the [project-token write routes](write-actions.md). The `/admin/api` reads require the gateway session described below.
 
 `401` means a missing or unknown token, `403` means insufficient permission, and `410` means revoked or expired. Ask for updated local access or a project export and wait before retrying. When a download is needed, require HTTP `200`, save it in a private temporary location, and inspect it as described below.
 
