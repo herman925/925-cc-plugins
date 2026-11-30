@@ -23,6 +23,21 @@ Before reading or writing a token file in a Git worktree, check the exact path w
 
 ## Read routes
 
+### Run the API client
+
+Use Python 3.9 or newer to run the bundled [API client](../scripts/webpage_review.py). The default root is the current Git checkout root, or the current directory outside Git. Pass `--project-root` when running from another directory or worktree. Use `--project-id` when selecting a project-specific filename or checking against a known project ID. The client reads the project token file directly and verifies its project and role before calling a read or write route.
+
+```bash
+client=/path/to/webpage-reviewer/scripts/webpage_review.py
+python3 "$client" --project-root /path/to/project session
+python3 "$client" --project-root /path/to/project threads --url 'https://example.com/page'
+python3 "$client" --project-root /path/to/project download UPLOAD_ID ./attachment.png
+```
+
+Use `threads` without `--url` for the entire project. Match human-readable thread references against the returned rows before using their API IDs in write commands. Run `--help` or see [write examples](write-actions.md#run-write-commands) for mutations.
+
+### API reference
+
 Prefix every route with `https://public-tools.hjc925.cloud/webpage-review`. Keep `/webpage-review` in the URL. Each `{id}` matches `[A-Za-z0-9_-]{1,64}`. Use IDs returned by the service or present in authorized evidence. A project ID, a thread ID, a ticket reference, and an upload ID are not interchangeable.
 
 | Access | Documented GET | Use |

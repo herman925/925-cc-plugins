@@ -9,6 +9,21 @@ Use the project bearer token and request handling in [access and formats](access
 
 ## Send the request
 
+### Run write commands
+
+Use the bundled [API client](../scripts/webpage_review.py) with the verified project root. Put text in a UTF-8 file and use API IDs from the project's thread list or the API response to a completed write.
+
+```bash
+client=/path/to/webpage-reviewer/scripts/webpage_review.py
+python3 "$client" --project-root /path/to/project reply THREAD_ID --body-file reply.txt
+python3 "$client" --project-root /path/to/project attach COMMENT_ID screenshot.png
+python3 "$client" --project-root /path/to/project resolve THREAD_ID
+```
+
+The client also accepts `create PAGE_URL --body-file comment.txt`, `repin THREAD_ID anchor.json`, `reopen THREAD_ID`, and `delete THREAD_ID`. An anchor JSON file contains `signals` and `algoVersion`. Pass it with `--anchor-file` to create an element thread. Use `--file-count` in place of `--body-file` for a file-only comment, then call `attach` with its returned comment ID.
+
+### API reference
+
 Prefix all routes below with `https://public-tools.hjc925.cloud/webpage-review`. Use `Content-Type: application/json` for JSON bodies. Let the service assign author and role from the token.
 
 | Action | Required role | Route and body | Verify success |

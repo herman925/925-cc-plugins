@@ -14,6 +14,8 @@ description: Read live pages, threads, annotations, and uploads in Webpage Revie
 
 ## Choose the access path
 
+For project-token access, use the bundled [API client](scripts/webpage_review.py) on the machine that holds the project token file. [Command examples](references/access.md#run-the-api-client) show how to specify the project root, check the token, and read threads.
+
 | What is available | Use it for |
 | --- | --- |
 | `.secrets/webpage-review-token.json` in the current project | Verify the project's identity and token role via `/api/session` before making other requests. Use the verified role to choose which changes the token can make. |
