@@ -18,11 +18,15 @@ For project-token access, use the bundled [API client](scripts/webpage_review.py
 
 | What is available | Use it for |
 | --- | --- |
-| `.secrets/webpage-review-token.json` in the current project | Verify the project's identity and token role via `/api/session` before making other requests. Use the verified role to choose which changes the token can make. |
+| A saved project token in the current project or an explicitly identified checkout | Reuse the file after verifying its project and role via `/api/session`. |
 | An authorized Webpage Review export the user supplies | Markdown or JSON for the review; the ZIP for included files. Check that it covers the selected project and requested filters. An export is not a copy of the live page. |
 | An authorized admin browser session the user explicitly asks you to use | List project choices and use project-scoped reads. A gateway session and the `webpage-review` account flag are both required. |
 
-Use the current project folder, or the project folder the user specifies, for token lookup. If that folder is unclear, ask. Use a service-specific connector only if its tool definitions confirm authorized, project-scoped access for the action. If there is no usable access, offer to create or update the selected project's token file using masked local entry. For reads, a project ZIP export is another option. Explain where to mint the token using [access and formats](references/access.md). Keep token values out of chat. Use desktop Computer Use only when the user explicitly requests it.
+Use the current project folder or the project folder the user specifies. Pass the selected API project ID when known, and pass `--checkout` for a second same-project checkout explicitly identified on the executing host. Run the bundled client's `session` check before opening any credential form. If it succeeds with the required role, continue the requested work without asking for a token.
+
+If the file is missing and the selected project ID is known, use the bundled client's `setup` action when the user is working at a supported local Windows Orca desktop. The helper opens a separate masked desktop dialog. Return its acknowledgement and continue the original request after a successful save. On cancellation, stop credential setup. If the saved file is unreadable, expired, belongs to another project, or has insufficient access, explain the failure and leave it in place. Run `setup --replace` only when the user explicitly requests replacing the selected file.
+
+Keep credentials out of chat questions, terminal prompts, tool arguments, and automation. If a supported private dialog is unavailable, report the executing host and the blocker. Reuse an authorized file already on that host, or use an authorized scoped export for reads. Use a service-specific connector only when it confirms project-scoped access for the requested action.
 
 Read [access and formats](references/access.md) for exact routes and file handling. Use an available, authorized browser tool for live page content and an image-capable tool for visual inspection.
 
