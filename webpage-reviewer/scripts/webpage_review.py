@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -20,6 +21,16 @@ ADMIN_ACTIONS = {"resolve", "reopen", "delete"}
 
 class ReviewError(Exception):
     pass
+
+
+class MissingToken(ReviewError):
+    pass
+
+
+class ReviewHTTPError(ReviewError):
+    def __init__(self, status):
+        super().__init__(f"Webpage Review returned HTTP {status}")
+        self.status = status
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -40,8 +51,9 @@ def git(folder, *args):
     )
 
 
-def load_token(args):
-    folder = (args.project_root or Path.cwd()).resolve()
+def checkout_root(folder):
+    if not folder.is_dir():
+        raise ReviewError("the selected project folder is unavailable on this host")
     try:
         checkout = git(folder, "rev-parse", "--show-toplevel")
         git_root = Path(checkout.stdout.rstrip()).resolve() if checkout.returncode == 0 else None
@@ -49,18 +61,46 @@ def load_token(args):
         git_root = None
     if git_root is None and any((path / ".git").exists() for path in (folder, *folder.parents)):
         raise ReviewError("could not verify the Git worktree for the token file")
+    return git_root
 
+
+def same_repository(first, second):
+    if first is None or second is None:
+        return False
+    for command in (("rev-parse", "--path-format=absolute", "--git-common-dir"),
+                    ("remote", "get-url", "origin")):
+        left = git(first, *command)
+        right = git(second, *command)
+        if left.returncode == right.returncode == 0 and left.stdout and left.stdout == right.stdout:
+            return True
+    return False
+
+
+def project_locations(args):
+    folder = (args.project_root or Path.cwd()).resolve()
+    git_root = checkout_root(folder)
     root = folder if args.project_root else git_root or folder
-    secrets = root / ".secrets"
-    token_path = secrets / "webpage-review-token.json"
-    if args.project_id:
-        named_token = secrets / f"webpage-review-token.{args.project_id}.json"
-        if named_token.exists() or named_token.is_symlink():
-            token_path = named_token
-    if token_path.resolve() != token_path:
+    locations = [(root, git_root)]
+    if args.checkout:
+        if not args.project_id:
+            raise ReviewError("--checkout requires the selected --project-id")
+        checkout = args.checkout.resolve()
+        other_git_root = checkout_root(checkout)
+        if not same_repository(git_root, other_git_root):
+            raise ReviewError("the explicit checkout could not be verified as the same Git repository")
+        if checkout != root:
+            locations.append((checkout, other_git_root))
+    return locations
+
+
+def token_path_for(root, project_id=None):
+    suffix = f".{project_id}" if project_id else ""
+    return root / ".secrets" / f"webpage-review-token{suffix}.json"
+
+
+def check_token_path(token_path, git_root):
+    if token_path.parent.resolve() != token_path.parent or token_path.resolve() != token_path:
         raise ReviewError("the token path must stay in the project's own .secrets directory")
-    if not token_path.is_file():
-        raise ReviewError(f"project token file is missing: {token_path}")
     if git_root:
         relative = token_path.relative_to(git_root).as_posix()
         tracked = git(git_root, "ls-files", "--error-unmatch", "--", ":(literal)" + relative)
@@ -68,14 +108,49 @@ def load_token(args):
         if tracked.returncode != 1 or ignored.returncode != 0:
             raise ReviewError("the project token file must be untracked and Git-ignored")
 
-    fields = json.loads(token_path.read_text(encoding="utf-8-sig"))
+
+def check_setup_path(path, git_root):
+    check_token_path(path, git_root)
+    directory = path.parent.relative_to(git_root).as_posix() + "/"
+    if git(git_root, "check-ignore", "-q", "--", directory).returncode != 0:
+        raise ReviewError("private setup requires the project's .secrets directory to be Git-ignored")
+
+
+def find_token(locations, project_id):
+    for root, git_root in locations:
+        paths = [token_path_for(root)]
+        if project_id:
+            paths.insert(0, token_path_for(root, project_id))
+        for path in paths:
+            try:
+                status = path.lstat()
+            except FileNotFoundError:
+                continue
+            check_token_path(path, git_root)
+            return path, status
+    raise MissingToken("no saved token file was found in the selected project locations")
+
+
+def valid_token(token):
+    return isinstance(token, str) and re.fullmatch(r"[!-~]+", token) is not None
+
+
+def load_token(token_path, project_id):
+    if not token_path.is_file():
+        raise ReviewError("the selected token path is not a regular file")
+    try:
+        fields = json.loads(token_path.read_text(encoding="utf-8-sig"))
+    except (ValueError, OSError):
+        raise ReviewError("the saved token file could not be read as JSON") from None
     if not isinstance(fields, dict):
         raise ReviewError("the project token file must contain a JSON object")
-    token = fields.get("token")
-    if not isinstance(token, str) or not re.fullmatch(r"[!-~]+", token):
+    if not valid_token(fields.get("token")):
         raise ReviewError("the project token file must contain a valid token string")
-    project_id = identifier(fields.get("projectId"))
-    if args.project_id and args.project_id != project_id:
+    try:
+        saved_id = identifier(fields.get("projectId"))
+    except argparse.ArgumentTypeError:
+        raise ReviewError("the saved token file has an invalid projectId") from None
+    if project_id and project_id != saved_id:
         raise ReviewError("the credential file belongs to a different project")
     return fields
 
@@ -100,24 +175,160 @@ class ReviewAPI:
                 content = response.read()
         except HTTPError as error:
             error.close()
-            raise ReviewError(f"Webpage Review returned HTTP {error.code}") from None
+            raise ReviewHTTPError(error.code) from None
         except (URLError, HTTPException, OSError):
             raise ReviewError("the request did not complete; check the target before retrying a write") from None
         if binary:
             return content
-        return json.loads(content)
+        try:
+            return json.loads(content)
+        except ValueError:
+            raise ReviewError("Webpage Review returned an invalid JSON response") from None
 
 
-def read_session(api, fields):
-    response = api.request("GET", "/api/session")
-    project = response.get("project") or {}
-    role = (response.get("session") or {}).get("role")
-    if project.get("id") != fields["projectId"] or role not in {"reviewer", "admin"}:
-        raise ReviewError("the API could not verify the token's project and role")
+def verify_session(api, project_id):
+    try:
+        response = api.request("GET", "/api/session")
+    except ReviewHTTPError as error:
+        reason = {
+            401: "the token is unknown to Webpage Review (HTTP 401)",
+            403: "the token was refused by Webpage Review (HTTP 403)",
+            410: "the token is expired or revoked (HTTP 410)",
+        }.get(error.status)
+        if reason:
+            raise ReviewError(reason) from None
+        raise
+    if not isinstance(response, dict):
+        raise ReviewError("Webpage Review returned an invalid session")
+    project = response.get("project")
+    session = response.get("session")
+    if not isinstance(project, dict) or project.get("id") != project_id:
+        raise ReviewError("Webpage Review did not verify the token for the selected project")
+    role = session.get("role") if isinstance(session, dict) else None
+    if role not in ("reviewer", "admin"):
+        raise ReviewError("Webpage Review did not verify a reviewer or admin role")
+    return response, role
+
+
+def verified_credential(locations, project_id, require_admin):
+    problems = []
+    for location in locations:
+        try:
+            path, _ = find_token([location], project_id)
+            fields = load_token(path, project_id)
+            api = ReviewAPI(fields["token"])
+            response, role = verify_session(api, fields["projectId"])
+            if require_admin and role != "admin":
+                raise ReviewError("the saved token has reviewer access; admin access is required")
+        except MissingToken:
+            continue
+        except ReviewError as error:
+            problems.append(error)
+        else:
+            for problem in problems:
+                print(f"Note: {problem}. The earlier saved file was kept.", file=sys.stderr)
+            return api, fields, response, role
+    if problems:
+        raise problems[0]
+    raise MissingToken("no saved token file was found in the selected project locations")
+
+
+def session_result(response, role, fields):
     if fields.get("isAdmin") is not (role == "admin"):
         print(f"Note: saved isAdmin differs from the verified {role} role.", file=sys.stderr)
     return {key: response[key] for key in ("project", "sites", "uploads", "algoVersion", "algoVersions")
             if key in response} | {"role": role}
+
+
+def file_version(status):
+    return (status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns)
+
+
+def save_token(path, fields, previous):
+    from private_desktop import restrict_windows_file
+
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=".webpage-review-", dir=path.parent)
+    temporary = Path(temporary)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+            if os.name == "nt":
+                restrict_windows_file(temporary)
+            json.dump(fields, output, indent=2)
+            output.write("\n")
+        if previous is None:
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                raise ReviewError("a saved token appeared during setup; it was kept") from None
+        else:
+            try:
+                current = file_version(path.lstat())
+            except FileNotFoundError:
+                current = None
+            if current != file_version(previous):
+                raise ReviewError("the saved token changed during setup; retry explicitly") from None
+            os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def setup_token(args, locations):
+    from private_desktop import DesktopError, prompt_token
+
+    previous = None
+    if args.replace:
+        try:
+            path, previous = find_token(locations, args.project_id)
+        except MissingToken:
+            raise ReviewError("no saved token exists to replace") from None
+        if not path.is_file():
+            raise ReviewError("the selected token path is not a regular file")
+    else:
+        try:
+            verified_credential(locations, args.project_id, args.require_admin)
+        except MissingToken:
+            path = token_path_for(locations[0][0], args.project_id)
+        except ReviewError as error:
+            raise ReviewError(f"{error}. The saved file was kept.") from None
+        else:
+            print("The saved Webpage Review token is already verified.")
+            return 0
+
+    if not args.project_id:
+        raise ReviewError("private setup requires the selected --project-id")
+    git_root = next(git_root for root, git_root in locations if root == path.parent.parent)
+    if git_root is None:
+        raise ReviewError("private setup requires a verified Git checkout on the executing host")
+    check_setup_path(path, git_root)
+
+    try:
+        token = prompt_token(args.project_id, path, previous is not None, args.require_admin)
+        if token is None:
+            print("Webpage Review token setup cancelled.")
+            return 2
+        if not valid_token(token):
+            raise ReviewError("enter a valid Webpage Review token")
+        response, role = verify_session(ReviewAPI(token), args.project_id)
+        if args.require_admin and role != "admin":
+            raise ReviewError("the supplied token has reviewer access; admin access is required")
+        name = response["project"].get("name")
+        if not isinstance(name, str) or not name or token in name:
+            raise ReviewError("Webpage Review returned an invalid project name")
+        check_setup_path(path, git_root)
+        if previous is None:
+            try:
+                find_token(locations, args.project_id)
+            except MissingToken:
+                pass
+            else:
+                raise ReviewError("a saved token appeared during setup; it was kept")
+        save_token(path, {"projectName": name, "projectId": args.project_id, "token": token,
+                          "isAdmin": role == "admin"}, previous)
+    except DesktopError as error:
+        raise ReviewError(str(error)) from None
+    print("Webpage Review token saved.")
+    return 0
 
 
 def write_output(path, content):
@@ -148,8 +359,6 @@ def comment_payload(args, token):
 
 def execute(args, api, session):
     action = args.action
-    if action in ADMIN_ACTIONS and session["role"] != "admin":
-        raise ReviewError(f"{action} requires a verified admin token")
     if action == "session":
         return session
     if action == "threads":
@@ -197,8 +406,12 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-root", type=Path, help="folder containing the project's .secrets directory")
     parser.add_argument("--project-id", type=identifier, help="expected API project ID and optional token filename suffix")
+    parser.add_argument("--checkout", type=Path, help="explicit same-repository checkout to check after the project root")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("session", help="verify the token's project and role")
+    setup = actions.add_parser("setup", help="open private token setup on a supported local desktop")
+    setup.add_argument("--replace", action="store_true", help="replace the selected saved token explicitly")
+    setup.add_argument("--require-admin", action="store_true", help="require a verified admin token during setup")
     threads = actions.add_parser("threads", help="list project threads or only those for one page")
     threads.add_argument("--url")
     download = actions.add_parser("download", help="download an attachment to a new file")
@@ -225,22 +438,26 @@ def parse_args():
     return parser.parse_args()
 
 
-def public_result(value):
+def public_result(value, token):
     if isinstance(value, dict):
-        return {key: public_result(field) for key, field in value.items()
+        return {key.replace(token, "[redacted]"): public_result(field, token) for key, field in value.items()
                 if key.lower() not in {"token", "authorization", "boxpath"}}
     if isinstance(value, list):
-        return [public_result(item) for item in value]
+        return [public_result(item, token) for item in value]
+    if isinstance(value, str):
+        return value.replace(token, "[redacted]")
     return value
 
 
 def main():
     args = parse_args()
     try:
-        fields = load_token(args)
-        api = ReviewAPI(fields["token"])
-        result = execute(args, api, read_session(api, fields))
-        print(json.dumps(public_result(result), indent=2).replace(fields["token"], "[redacted]"))
+        locations = project_locations(args)
+        if args.action == "setup":
+            return setup_token(args, locations)
+        api, fields, response, role = verified_credential(locations, args.project_id, args.action in ADMIN_ACTIONS)
+        result = execute(args, api, session_result(response, role, fields))
+        print(json.dumps(public_result(result, fields["token"]), indent=2))
     except (ReviewError, argparse.ArgumentTypeError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1

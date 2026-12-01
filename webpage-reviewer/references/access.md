@@ -17,15 +17,33 @@ Use `<project root>/.secrets/webpage-review-token.json`. If the user keeps multi
 }
 ```
 
-If the file is missing, expired, or for a different project, offer setup or an export. Confirm the file location with the user if the project folder or intended credential is ambiguous. With the user's approval, use a local masked prompt (PowerShell `Read-Host -AsSecureString` or Python `getpass` in an interactive terminal) to accept the token. If no masked prompt is available, give the user the local file path and format so they can create it directly. Keep the token out of chat, shell history, environment variables, and command arguments.
+### Find and verify a saved file first
 
-Before reading or writing a token file in a Git worktree, check the exact path with `git ls-files` and `git check-ignore`. Require an untracked, ignored path. If it is unignored, offer to add the exact relative path to the repository's local exclude before setup. Never read a tracked token file. Resolve both directory and file paths and require them to stay in the selected project's `.secrets` directory. Keep file access restricted to the local user. Before saving a newly entered token, call `/api/session`, verify that the project matches the user's choice, and populate the project fields and `isAdmin` from the response. Set `isAdmin` to whether `session.role` equals `admin`. Confirm before replacing an existing file.
+Run `session` on the execution host with the selected project root and ID. The client checks the ID-specific file before the generic file in that root. When the user identifies an additional checkout of the same project, pass `--checkout /path/to/checkout` with `--project-id`. The client checks that location after the primary root and requires a shared Git common directory or the same configured `origin`. It verifies the preferred file in each location with `/api/session` until it finds suitable access. It reports invalid files and leaves them in place. It checks only the specified locations on the machine running the client.
+
+### Open the private desktop form
+
+When `session` finds no file and the selected API project ID is known, the skill can invoke the helper from the corresponding local Orca workspace. The command starts the form and carries only the project and path. Enter the token in the masked desktop dialog.
+
+```bash
+python /path/to/webpage-reviewer/scripts/webpage_review.py --project-root /path/to/project --project-id example-project-id setup
+```
+
+The helper repeats discovery before it opens the form. It checks that Orca and the helper share the active Windows desktop and that the current Orca workspace runs locally. The form shows the project ID and exact save path. Cancel closes the form without sending a request or writing a file. On submit, the same process verifies the project and role with `/api/session` and reports only whether the token was saved. The form sends the token directly to the helper in memory. Keep credential entry out of chat, terminal prompts, browser automation, and command arguments.
+
+Private setup requires a Git-ignored `.secrets/` directory and an untracked target. With the selected ID, the new file is `.secrets/webpage-review-token.<project-id>.json`. On Windows the helper restricts file access to the executing user before writing the credential. The existing JSON shape is preserved, with `projectName` and `projectId` from the verified session and `isAdmin` set from the verified role. Use `setup --require-admin` when the requested operation requires admin access. Use `setup --replace` only after the user asks to replace the existing selected file. The form shows that file's location before submitting.
+
+### Orca host support
+
+The separate desktop form is supported on a verified local Windows Orca desktop with Python Tk. File discovery and API operations also work on the executing host when a token file is already available. Orca's structured question replies send answers to the agent provider and can record them in the journal, including when submitted from mobile. Orca's masked Composio key form is wired to the dedicated Composio credential handler. Plugin secrets use plugin-owned storage and require an approved plugin. [Codex replies](https://github.com/stablyai/orca/blob/v1.4.284/src/main/codex/structured/prompts/codex-structured-prompt-replies.ts#L112-L145), [journal schema](https://github.com/stablyai/orca/blob/v1.4.284/src/shared/agent-session/journal/agent-session-journal-types.ts#L123-L137), [mobile replies](https://github.com/stablyai/orca/blob/v1.4.284/mobile/src/session/native-chat/input/prompts/use-mobile-structured-prompt-responses.ts#L61-L147), [Composio handler](https://github.com/stablyai/orca/blob/v1.4.284/src/main/runtime/rpc/methods/bots-composio.ts#L160-L174), [plugin host API](https://github.com/stablyai/orca/blob/v1.4.284/docs/reference/plugin-host-api.md).
+
+The desktop checks were verified on Orca 1.4.284. The paired 1.4.282 VPS reports a headless runtime. The browser CLI can request a shared desktop tab or an unseen headless tab. A private callback addressed to the requesting user and scoped to the paired execution host was unavailable through the verified skill interfaces. For a paired VPS, mobile-only session, or other unsupported host, use an existing file on the execution host or an authorized project export for reads. [Orca browser tab routing](https://github.com/stablyai/orca/blob/v1.4.284/src/cli/browser/browser-tab.ts#L85-L109).
 
 ## Read routes
 
 ### Run the API client
 
-Use Python 3.9 or newer to run the bundled [API client](../scripts/webpage_review.py). The default root is the current Git checkout root, or the current directory outside Git. Pass `--project-root` when running from another directory or worktree. Use `--project-id` when selecting a project-specific filename or checking against a known project ID. The client reads the project token file directly and verifies its project and role before calling a read or write route.
+Use Python 3.9 or newer to run the bundled [API client](../scripts/webpage_review.py). The default root is the current Git checkout root, or the current directory outside Git. Pass `--project-root` for a specific project folder. Use `--project-id` when selecting a project-specific filename or checking against a known project ID. The client reads the project token file directly and verifies its project and role before calling a read or write route. In a Git checkout, it requires the exact token file to be untracked and Git-ignored.
 
 ```bash
 client=/path/to/webpage-reviewer/scripts/webpage_review.py
@@ -54,7 +72,7 @@ Prefix every route with `https://public-tools.hjc925.cloud/webpage-review`. Keep
 
 Token requests use `Authorization: Bearer <token>`. Parse the token file inside the same local process that sends the HTTP request. Pass the token to the HTTP client in memory and capture only the response data needed for the task. Disable redirects and request tracing. Require HTTP `200` and the documented session JSON. Verify the returned `project.id` against both the file and the project the user selected before reading or changing review data. Use the verified `session.role` and report any mismatch with the saved `isAdmin` value. A bearer token with role `admin` still belongs to one project and uses the `/api` routes. For authorized changes, use the [project-token write routes](write-actions.md). The `/admin/api` reads require the gateway session described below.
 
-`401` means a missing or unknown token, `403` means insufficient permission, and `410` means revoked or expired. Ask for updated local access or a project export and wait before retrying. When a download is needed, require HTTP `200`, save it in a private temporary location, and inspect it as described below.
+`401` means a missing or unknown token, `403` means insufficient permission, and `410` means revoked or expired. Report the reason and wait for the user's replacement choice or an authorized project export before retrying. When a download is needed, require HTTP `200`, save it in a private temporary location, and inspect it as described below.
 
 The admin panel is `/admin`. Admin GETs use the signed-in browser's gateway session cookie and account flag, never a reviewer bearer token. Run the request in an authorized tab already on the service origin, or use the documented install page on that origin as the tab. Do not load an admin view that automatically reads threads or changes read state. Use only paths from the table. For example, inside the browser:
 
