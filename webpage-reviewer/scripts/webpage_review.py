@@ -17,6 +17,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 BASE_URL = "https://public-tools.hjc925.cloud/webpage-review"
 ADMIN_ACTIONS = {"resolve", "reopen", "delete"}
+SETUP_NEEDS_TOKEN = 3
+MAX_TOKEN_LENGTH = 4096
 
 
 class ReviewError(Exception):
@@ -113,7 +115,7 @@ def check_setup_path(path, git_root):
     check_token_path(path, git_root)
     directory = path.parent.relative_to(git_root).as_posix() + "/"
     if git(git_root, "check-ignore", "-q", "--", directory).returncode != 0:
-        raise ReviewError("private setup requires the project's .secrets directory to be Git-ignored")
+        raise ReviewError("token setup requires the project's .secrets directory to be Git-ignored")
 
 
 def find_token(locations, project_id):
@@ -245,14 +247,14 @@ def file_version(status):
 
 
 def save_token(path, fields, previous):
-    from private_desktop import restrict_windows_file
-
     path.parent.mkdir(mode=0o700, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix=".webpage-review-", dir=path.parent)
     temporary = Path(temporary)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as output:
             if os.name == "nt":
+                from token_permissions import restrict_windows_file
+
                 restrict_windows_file(temporary)
             json.dump(fields, output, indent=2)
             output.write("\n")
@@ -273,9 +275,16 @@ def save_token(path, fields, previous):
         temporary.unlink(missing_ok=True)
 
 
-def setup_token(args, locations):
-    from private_desktop import DesktopError, prompt_token
+def read_setup_token():
+    if sys.stdin.isatty():
+        raise ReviewError("token setup requires piped input from the agent")
+    token = sys.stdin.read(MAX_TOKEN_LENGTH + 3).removesuffix("\n").removesuffix("\r")
+    if len(token) > MAX_TOKEN_LENGTH or not valid_token(token):
+        raise ReviewError("provide one valid Webpage Review token on standard input")
+    return token
 
+
+def setup_token(args, locations):
     previous = None
     if args.replace:
         try:
@@ -296,37 +305,35 @@ def setup_token(args, locations):
             return 0
 
     if not args.project_id:
-        raise ReviewError("private setup requires the selected --project-id")
+        raise ReviewError("token setup requires the selected --project-id")
     git_root = next(git_root for root, git_root in locations if root == path.parent.parent)
     if git_root is None:
-        raise ReviewError("private setup requires a verified Git checkout on the executing host")
+        raise ReviewError("token setup requires a verified Git checkout on the executing host")
     check_setup_path(path, git_root)
-
-    try:
-        token = prompt_token(args.project_id, path, previous is not None, args.require_admin)
-        if token is None:
-            print("Webpage Review token setup cancelled.")
-            return 2
-        if not valid_token(token):
-            raise ReviewError("enter a valid Webpage Review token")
-        response, role = verify_session(ReviewAPI(token), args.project_id)
-        if args.require_admin and role != "admin":
-            raise ReviewError("the supplied token has reviewer access; admin access is required")
-        name = response["project"].get("name")
-        if not isinstance(name, str) or not name or token in name:
-            raise ReviewError("Webpage Review returned an invalid project name")
-        check_setup_path(path, git_root)
+    if args.check:
         if previous is None:
-            try:
-                find_token(locations, args.project_id)
-            except MissingToken:
-                pass
-            else:
-                raise ReviewError("a saved token appeared during setup; it was kept")
-        save_token(path, {"projectName": name, "projectId": args.project_id, "token": token,
-                          "isAdmin": role == "admin"}, previous)
-    except DesktopError as error:
-        raise ReviewError(str(error)) from None
+            print("No saved Webpage Review token was found.")
+        else:
+            print("The selected Webpage Review token file is ready to replace.")
+        return SETUP_NEEDS_TOKEN
+
+    token = read_setup_token()
+    response, role = verify_session(ReviewAPI(token), args.project_id)
+    if args.require_admin and role != "admin":
+        raise ReviewError("the supplied token has reviewer access; admin access is required")
+    name = response["project"].get("name")
+    if not isinstance(name, str) or not name or token in name:
+        raise ReviewError("Webpage Review returned an invalid project name")
+    check_setup_path(path, git_root)
+    if previous is None:
+        try:
+            find_token(locations, args.project_id)
+        except MissingToken:
+            pass
+        else:
+            raise ReviewError("a saved token appeared during setup; it was kept")
+    save_token(path, {"projectName": name, "projectId": args.project_id, "token": token,
+                      "isAdmin": role == "admin"}, previous)
     print("Webpage Review token saved.")
     return 0
 
@@ -409,7 +416,8 @@ def parse_args():
     parser.add_argument("--checkout", type=Path, help="explicit same-repository checkout to check after the project root")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("session", help="verify the token's project and role")
-    setup = actions.add_parser("setup", help="open private token setup on a supported local desktop")
+    setup = actions.add_parser("setup", help="verify and save a project token from standard input")
+    setup.add_argument("--check", action="store_true", help="check reuse and setup eligibility without reading input")
     setup.add_argument("--replace", action="store_true", help="replace the selected saved token explicitly")
     setup.add_argument("--require-admin", action="store_true", help="require a verified admin token during setup")
     threads = actions.add_parser("threads", help="list project threads or only those for one page")
