@@ -144,6 +144,10 @@ commands install it.
 2. Add it to `.claude-plugin/marketplace.json`.
 3. Check it: `claude plugin validate <folder>` and `claude plugin test <folder>`.
 
+## Standalone skills
+
+- [hooklify-925-orca-model-pick-harness](hooklify-925-orca-model-pick-harness/SKILL.md) sets up a project- or bot-scoped Claude Code preflight for explicit Orca worker model overrides.
+
 ## Orca plugin
 
 The [shared team-store foundation](shared/team-store/README.md) defines the common schema and typed API, tested against SQLite and PostgreSQL and consumed by the Claude Mod and Codex clients described above. The Orca plugin still uses its own store/lifecycle; shared-runtime convergence is pending. Existing classic teams are also preserved separately. See the [client/install guide](#team-orchestrator) and [current shared validation](shared/team-store/VALIDATION-925-TO.md).
