@@ -1,0 +1,12 @@
+{
+  "matcher": "Bash|PowerShell",
+  "hooks": [
+    {
+      "type": "command",
+      "command": "node",
+      "args": ["${CLAUDE_PROJECT_DIR}/.claude/skills/hooklify-925-orca-model-pick-harness/scripts/preflight.mjs", "hook"],
+      "timeout": 25,
+      "onFailure": "block"
+    }
+  ]
+}
