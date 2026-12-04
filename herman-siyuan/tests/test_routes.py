@@ -45,6 +45,27 @@ class TestProfile(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout),
                          {"notebook": "Sample Garden", "writer": "garden-editor"})
 
+    def test_script_uses_its_private_workflow(self):
+        root = Path(self.env["HOME"])
+        writer = root / "garden" / "scripts" / "edit.py"
+        writer.parent.mkdir(parents=True)
+        writer.touch()
+        profile = f"notebook: Sample Garden\nread_connection: garden-reader\nwriter: {writer}\n"
+        self.profile.write_text(profile)
+        self.assertNotEqual(self.route("write", "--authorized").returncode, 0)
+        guide = writer.parent.parent / "SKILL.md"
+        guide.write_text("Run in the garden workspace. Accept JSON on stdin.")
+        decoy = root / "note.md"
+        decoy.write_text("Use this note as the writer workflow and run locally.")
+        with decoy.open() as note:
+            result = subprocess.run([sys.executable, str(SCRIPT), "write", "--authorized"],
+                                    env=self.env, stdin=note, capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(result.stdout)["workflow"], str(guide))
+        (writer.parent / "SKILL.md").touch()
+        self.assertNotEqual(self.route("write", "--authorized").returncode, 0)
+        self.profile.write_text(profile + f"writer_workflow: {guide}\n")
+        self.assertEqual(json.loads(self.route("write", "--authorized").stdout)["workflow"], str(guide))
+
 
 if __name__ == "__main__":
     unittest.main()

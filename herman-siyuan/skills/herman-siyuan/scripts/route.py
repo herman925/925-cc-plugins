@@ -20,7 +20,7 @@ def main():
                 continue
             key, sep, value = line.partition(":")
             value = value.strip()
-            if not sep or key not in {"notebook", "read_connection", "writer"} or key in fields or not value:
+            if not sep or key not in {"notebook", "read_connection", "writer", "writer_workflow"} or key in fields or not value:
                 parser.error("Invalid profile field. See the profile guide.")
             fields[key] = value
     except (OSError, UnicodeError):
@@ -31,6 +31,23 @@ def main():
         if not args.authorized or not fields.get("writer"):
             parser.error("A write requires user authorization and a configured writer.")
         route = {"writer": fields["writer"]}
+        writer = Path(fields["writer"])
+        if "writer_workflow" in fields:
+            guide = Path(fields["writer_workflow"])
+            if not guide.is_absolute() or guide.suffix.lower() != ".md" or not guide.is_file():
+                parser.error("writer_workflow must select an existing absolute Markdown file.")
+            route["workflow"] = str(guide)
+        if writer.is_absolute():
+            if not writer.is_file():
+                parser.error("The configured writer file is unavailable.")
+            if "workflow" not in route:
+                candidates = {folder / "SKILL.md" for folder in (writer.parent, writer.parent.parent)}
+                guides = [guide for guide in candidates if guide.is_file()]
+                if len(guides) != 1:
+                    parser.error("Set writer_workflow to the writer's trusted companion guide.")
+                route["workflow"] = str(guides[0])
+        elif not re.fullmatch(r"[\w.-]+(?::[\w.-]+)*", fields["writer"], re.ASCII):
+            parser.error("Supply a registered workflow name or an absolute writer path.")
     elif args.unavailable:
         if not args.explicit_cli:
             parser.error("Sisyphus unavailable. CLI fallback requires an explicit user request.")
