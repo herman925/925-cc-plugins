@@ -53,6 +53,11 @@ export function stockBotPanel({host, cli, profile, openStore = openTeamStore}) {
   return async ({op,params={},nonce}={})=>{
     if (typeof profile!=='string' || !isAbsolute(profile)) throw Error('The stock Orca worker did not supply its active profile.');
     if (op==='ping') return {...(typeof nonce==='string'?{nonce}:{}),ready:true,platform:process.platform,workerPid:process.pid,stockRoster:true,detail:'Public Orca roster and native CLI'};
+    if (op==='claudeContext') {
+      const detail='Claude context connection is unavailable on this Orca desktop.';
+      if (Object.hasOwn(params??{},'enabled')) throw Error(detail);
+      return {supported:false,enabled:false,detail};
+    }
     const {scope,root,focus}=await focused();
     if (op==='botSettingsTarget' && params.workspaceKey!==scope.workspaceKey) throw Error('The active workspace changed. Reopen the roster.');
     const authority=async()=>{
