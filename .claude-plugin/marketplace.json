@@ -21,6 +21,11 @@
       "name": "session-panel",
       "source": "./session-panel",
       "description": "Session Panel: a calm step checklist above the prompt with hidden tool details, a prompt enhancer, an assumptions list, a question-box rule for AskUserQuestion, and tabbed settings."
+    },
+    {
+      "name": "herman-siyuan",
+      "source": "./herman-siyuan",
+      "description": "Search and read SiYuan notes and route authorized edits through your private profile."
     }
   ]
 }
