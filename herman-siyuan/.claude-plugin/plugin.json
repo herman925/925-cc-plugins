@@ -1,5 +1,5 @@
 {
   "name": "herman-siyuan",
-  "version": "0.1.1",
-  "description": "Search and read SiYuan notes and route authorized edits through your private profile."
+  "version": "0.2.0",
+  "description": "Search SiYuan, research and link repository notes, and submit authorized edits through your configured writer."
 }
