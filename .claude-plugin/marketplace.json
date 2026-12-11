@@ -25,7 +25,7 @@
     {
       "name": "herman-siyuan",
       "source": "./herman-siyuan",
-      "description": "Search and read SiYuan notes and route authorized edits through your private profile."
+      "description": "Search SiYuan, research and link repository notes, and submit authorized edits through your configured writer."
     }
   ]
 }
