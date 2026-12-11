@@ -1979,7 +1979,7 @@ async function prepareStorage({ path, directory, DatabaseSync, backup }) {
     }
     if (verified.digest !== original.digest || storageDigest(source) !== original.digest) throw Error("Storage changed during backup; reopen to create a fresh backup before migration");
     await syncFile(destination);
-    const manifest = { id: id2, createdAt: (/* @__PURE__ */ new Date()).toISOString(), sourceSchema: original.schema, format: "orca-team-store", sourceRevision: original.revision, pluginBuild: true ? "0.1.27" : "unbundled-development", sha256: hash3(await readFile2(destination)), verified: true };
+    const manifest = { id: id2, createdAt: (/* @__PURE__ */ new Date()).toISOString(), sourceSchema: original.schema, format: "orca-team-store", sourceRevision: original.revision, pluginBuild: true ? "0.1.28" : "unbundled-development", sha256: hash3(await readFile2(destination)), verified: true };
     const mf = await open(join3(partial, "manifest.json"), "wx", 384);
     try {
       await mf.writeFile(JSON.stringify(manifest, null, 2));
@@ -3834,6 +3834,11 @@ function stockBotPanel({ host, cli, profile, openStore: openStore2 = openTeamSto
   return async ({ op, params = {}, nonce } = {}) => {
     if (typeof profile !== "string" || !isAbsolute7(profile)) throw Error("The stock Orca worker did not supply its active profile.");
     if (op === "ping") return { ...typeof nonce === "string" ? { nonce } : {}, ready: true, platform: process.platform, workerPid: process.pid, stockRoster: true, detail: "Public Orca roster and native CLI" };
+    if (op === "claudeContext") {
+      const detail2 = "Claude context connection is unavailable on this Orca desktop.";
+      if (Object.hasOwn(params ?? {}, "enabled")) throw Error(detail2);
+      return { supported: false, enabled: false, detail: detail2 };
+    }
     const { scope, root, focus } = await focused();
     if (op === "botSettingsTarget" && params.workspaceKey !== scope.workspaceKey) throw Error("The active workspace changed. Reopen the roster.");
     const authority2 = async () => {
@@ -7490,7 +7495,7 @@ function activate(orca) {
     initialising = true;
     ready = Promise.resolve().then(async () => {
       await orca.host.call("storage.get", { key: "team-definitions-v1" });
-      const report = await bootstrap({ version: "0.1.27", internalKey, consent: () => orca.host.call("storage.get", { key: "team-work-consent-v1" }) });
+      const report = await bootstrap({ version: "0.1.28", internalKey, consent: () => orca.host.call("storage.get", { key: "team-work-consent-v1" }) });
       orca.log(report.detail);
       if (report.ready) void executorFor(report).then((executor) => executor.resumeWork()).catch(() => orca.log("Team storage or pending work is unavailable; inspect the panel recovery details."));
       return report;

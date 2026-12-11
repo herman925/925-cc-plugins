@@ -1,6 +1,44 @@
 import {test, expect} from '@playwright/test';
 import {stockFixture} from '../stock-bot-fixture.mjs';
 
+test('Windows Settings settles without a saved roster and contains Claude context errors',async({page})=>{
+  const fixture=await stockFixture();
+  try {
+    const handler=fixture.panel();
+    let statusError;
+    await page.exposeFunction('fixturePanelRequest',(_name,input)=>{
+      if(input.op==='claudeContext' && statusError) throw Error(statusError);
+      return handler(input);
+    });
+    await page.addInitScript(()=>{
+      Object.defineProperty(navigator,'platform',{get:()=> 'Win32'});
+      window.orca={plugin:{request:(name,input)=>window.fixturePanelRequest(name,input)}};
+    });
+    await page.goto('/panel.html');
+    const settings=page.getByRole('button',{name:'Settings',exact:true});
+    const roster=page.getByRole('button',{name:'Roster',exact:true});
+    const context=page.getByRole('region',{name:'Claude context',exact:true});
+    await settings.click();
+    await expect(context).toContainText('Claude context connection is unavailable on this Orca desktop.');
+    await expect(context.getByRole('button')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await roster.click();
+    await expect(page.getByRole('heading',{name:'No teams in this project'})).toBeVisible();
+
+    statusError='Claude context request timed out.';
+    await settings.click();
+    await expect(context.getByRole('alert')).toContainText(statusError);
+    await expect(context).not.toContainText('Checking Claude context connection');
+    await roster.click();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+
+    statusError=undefined;
+    await settings.click();
+    await expect(context).toContainText('Claude context connection is unavailable on this Orca desktop.');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  } finally {await fixture.close();}
+});
+
 test('public plugin panel creates, starts and reopens a pinned bot roster through owner handoff',async({page})=>{
   const fixture=await stockFixture();
   try {
@@ -43,6 +81,15 @@ test('public plugin panel creates, starts and reopens a pinned bot roster throug
     const settings=page.getByRole('button',{name:'Open bot settings',exact:true});
     await expect(settings.first()).toBeDisabled();
     await expect(page.getByText('This Orca desktop does not support opening bot settings from the roster.',{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    await expect(page.getByRole('region',{name:'Claude context',exact:true})).toContainText('Claude context connection is unavailable on this Orca desktop.');
+    await expect(page.getByRole('region',{name:'Manual history cleanup'})).toContainText('No accepted history yet.');
+    await page.getByLabel('Show organisation tree').uncheck();
+    await page.getByRole('button',{name:'Roster',exact:true}).click();
+    await expect(page.locator('.roster tbody tr')).toHaveCount(2);
+    await expect(page.locator('.organisation')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(settings.first()).toBeDisabled();
     await page.reload();
     await page.getByRole('button',{name:'View Worker-1’s role instructions'}).last().click();
     const instructions=page.locator('textarea[readonly]');

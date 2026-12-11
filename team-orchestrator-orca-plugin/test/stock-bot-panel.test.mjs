@@ -5,6 +5,17 @@ import {randomUUID} from 'node:crypto';
 import {stockFixture} from './stock-bot-fixture.mjs';
 import {DEFAULT_FORM} from '../src/team.mjs';
 
+test('public Claude context status needs no workspace or bot seat and refuses configuration',async t=>{
+  const fixture=await stockFixture();
+  t.after(fixture.close);
+  const run=fixture.panel();
+  const detail='Claude context connection is unavailable on this Orca desktop.';
+  assert.deepEqual(await run({op:'claudeContext'}),{supported:false,enabled:false,detail});
+  await assert.rejects(run({op:'claudeContext',params:{enabled:true}}),{message:detail});
+  await assert.rejects(run({op:'claudeContext',params:{enabled:false}}),{message:detail});
+  assert.deepEqual(fixture.commands,[]);
+});
+
 test('public panel persists a mixed-host roster, role handoff, membership edits and separate team membership',async t=>{
   const fixture=await stockFixture();
   const {panel,local,remote,commands}=fixture;
